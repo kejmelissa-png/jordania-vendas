@@ -490,7 +490,12 @@ async function nuvemBaixar(){
   if(error){NV.status='Sem conexão: usando os dados do aparelho.';return;}
   if(!data){await nuvemEnviarAgora();return;}               // primeira vez: sobe o que já está no aparelho
   const local=db._atualizado||'';
-  if(!local||db._usuario!==NV.user.id||(data.doc._atualizado||'')>=local){db=Object.assign(structuredClone(DEFAULT),data.doc,{config:Object.assign({},DEFAULT.config,data.doc.config)});db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));}
+  if(db._usuario!==NV.user.id&&(db.clientes.length||db.vendas.length)){  // aparelho com dados que nunca subiram: junta com a nuvem
+    const r=data.doc,un=(a,b)=>{const m=new Map((a||[]).map(x=>[x.id,x]));(b||[]).forEach(x=>{if(!m.has(x.id))m.set(x.id,x);});return[...m.values()];};
+    db=Object.assign(structuredClone(DEFAULT),r,{config:Object.assign({},DEFAULT.config,r.config),clientes:un(r.clientes,db.clientes),visitas:un(r.visitas,db.visitas),vendas:un(r.vendas,db.vendas),rotas:Object.assign({},db.rotas,r.rotas)});
+    await nuvemEnviarAgora();
+  }
+  else if(!local||db._usuario!==NV.user.id||(data.doc._atualizado||'')>=local){db=Object.assign(structuredClone(DEFAULT),data.doc,{config:Object.assign({},DEFAULT.config,data.doc.config)});db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));}
   else await nuvemEnviarAgora();                            // aparelho tem alterações mais novas (feitas offline)
   NV.status='Dados sincronizados.';
 }
