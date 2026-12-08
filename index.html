@@ -11,6 +11,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Jordânia Vendas</title>
+<script src="config.js"></script>
 <style>
 :root{
   --bg:#141821; --bg2:#1c2230; --card:#222a3a; --line:#2f3a50;
@@ -117,7 +118,7 @@ const DEFAULT={
 };
 let db=load();
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){if(d.config&&!d.config.configurado)d.config=Object.assign({},d.config,{ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true});const o=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});return o;}}catch(e){}return structuredClone(DEFAULT);}
-function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+function save(){db._atualizado=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(db));nuvemEnviar();}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 /* ---------- utilidades ---------- */
@@ -316,6 +317,7 @@ VIEWS.ajustes=()=>{const c=db.config;return `
     <h2>Instalar no celular</h2>
     <div class="muted small"><b>iPhone:</b> abra no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.<br><b>Android:</b> no Chrome, toque nos três pontinhos e em “Instalar app”.</div>
   </div>
+  ${NV.on?`<div class="card"><h2>Conta</h2><div class="muted small">Conectada como <b>${esc(NV.email||'')}</b>. ${NV.status}</div><button class="btn sec" style="margin-top:12px" onclick="sair()">Sair</button></div>`:''}
   <div class="card"><button class="btn sec" onclick="demo()">Carregar dados de exemplo</button> <button class="btn danger" onclick="apagarTudo()">Apagar tudo</button></div>`;};
 
 function statusPag(v){const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return k===n?'<span style="color:var(--ok)">pago</span>':`${k}/${n} parcelas pagas`;}
@@ -460,8 +462,58 @@ function demo(){
   save();toast('Dados de exemplo carregados');go('inicio');
 }
 
-db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});
-render();
+/* ---------- login e nuvem (Supabase) ---------- */
+const NV={on:!!(window.NUVEM&&NUVEM.url&&NUVEM.chave),sb:null,user:null,email:'',status:'',t:null};
+function telaLogin(msg){
+  document.getElementById('nav').innerHTML='';
+  document.getElementById('app').innerHTML=`<div class="card" style="max-width:420px;margin:40px auto;text-align:center">
+    <img src="icon.svg" width="72" height="72" alt="">
+    <h2 style="margin-top:10px">Jordânia Vendas</h2>
+    <div class="muted small">Entre com seu e-mail e senha</div>
+    <form onsubmit="entrar(event)" style="text-align:left">
+      <label>E-mail</label><input id="lgEmail" type="email" autocomplete="username" required>
+      <label>Senha</label><input id="lgSenha" type="password" autocomplete="current-password" required>
+      ${msg?`<div class="small" style="color:var(--bad);margin-top:10px">${esc(msg)}</div>`:''}
+      <button class="btn block" style="margin-top:16px" id="lgBtn">Entrar</button>
+    </form>
+    <a href="#" class="small" style="color:var(--rose);display:inline-block;margin-top:14px" onclick="esqueci();return false">Esqueci minha senha</a>
+  </div>`;
+}
+async function entrar(e){e.preventDefault();const b=document.getElementById('lgBtn');b.disabled=true;b.textContent='Entrando...';
+  const{error}=await NV.sb.auth.signInWithPassword({email:val('lgEmail'),password:document.getElementById('lgSenha').value});
+  if(error){telaLogin(/invalid/i.test(error.message)?'E-mail ou senha incorretos.':'Não foi possível entrar. Verifique a internet.');}}
+async function esqueci(){const em=document.getElementById('lgEmail').value.trim();if(!em){toast('Digite seu e-mail primeiro');return;}
+  await NV.sb.auth.resetPasswordForEmail(em,{redirectTo:location.href.split('#')[0]});toast('Enviamos um link para seu e-mail');}
+async function sair(){if(!confirm('Sair da conta neste aparelho?'))return;clearTimeout(NV.t);await nuvemEnviarAgora();await NV.sb.auth.signOut();localStorage.removeItem(KEY);db=load();}
+async function nuvemBaixar(){
+  const{data,error}=await NV.sb.from('dados').select('doc,atualizado').eq('user_id',NV.user.id).maybeSingle();
+  if(error){NV.status='Sem conexão: usando os dados do aparelho.';return;}
+  if(!data){await nuvemEnviarAgora();return;}               // primeira vez: sobe o que já está no aparelho
+  const local=db._atualizado||'';
+  if(!local||db._usuario!==NV.user.id||(data.doc._atualizado||'')>=local){db=Object.assign(structuredClone(DEFAULT),data.doc,{config:Object.assign({},DEFAULT.config,data.doc.config)});db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));}
+  else await nuvemEnviarAgora();                            // aparelho tem alterações mais novas (feitas offline)
+  NV.status='Dados sincronizados.';
+}
+function nuvemEnviar(){if(!NV.user)return;clearTimeout(NV.t);NV.t=setTimeout(nuvemEnviarAgora,800);}
+async function nuvemEnviarAgora(){if(!NV.user)return;
+  db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));
+  const{error}=await NV.sb.from('dados').upsert({user_id:NV.user.id,doc:db,atualizado:new Date().toISOString()});
+  NV.status=error?'Sem conexão: as alterações sobem quando a internet voltar.':'Dados sincronizados.';}
+async function iniciar(){
+  if(!NV.on){db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();return;}
+  document.getElementById('app').innerHTML='<div class="empty">Carregando...</div>';
+  try{await new Promise((ok,err)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';s.onload=ok;s.onerror=err;document.head.appendChild(s);});}
+  catch(e){NV.on=false;NV.status='';toast('Sem internet: abrindo os dados do aparelho');db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();return;}
+  NV.sb=supabase.createClient(NUVEM.url,NUVEM.chave);
+  NV.sb.auth.onAuthStateChange(async(ev,sess)=>{
+    if(ev==='PASSWORD_RECOVERY'){const n=prompt('Digite a nova senha (mínimo 6 caracteres):');if(n){const{error}=await NV.sb.auth.updateUser({password:n});toast(error?'Não foi possível trocar a senha':'Senha alterada');}}
+    const u=sess?sess.user:null;
+    if(u&&(!NV.user||NV.user.id!==u.id)){NV.user=u;NV.email=u.email;await nuvemBaixar();db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();}
+    else if(!u){NV.user=null;telaLogin();}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&NV.user)nuvemBaixar().then(()=>{if(!document.querySelector('.modal'))render();});});
+}
+iniciar();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
