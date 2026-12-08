@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1f2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jordânia Vendas">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Jordânia Vendas</title>
+<style>
+:root{
+  --bg:#141821; --bg2:#1c2230; --card:#222a3a; --line:#2f3a50;
+  --tx:#f3eee9; --tx2:#a9b0bf; --rose:#e3b3a0; --rose2:#c98f7a; --gold:#ecd3a3;
+  --ok:#7ccfa4; --warn:#f0b86b; --bad:#ef8a8a;
+  --r:16px; --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+body{min-height:100vh;padding-bottom:calc(76px + var(--safe-b))}
+header{position:sticky;top:0;z-index:5;background:rgba(20,24,33,.92);backdrop-filter:blur(10px);padding:calc(env(safe-area-inset-top,0px) + 12px) 18px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+header h1{font-size:18px;margin:0;font-weight:600}
+header h1 span{color:var(--rose)}
+main{max-width:920px;margin:0 auto;padding:16px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:6;background:rgba(28,34,48,.97);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + var(--safe-b))}
+nav button{flex:1;background:none;border:0;color:var(--tx2);font-size:11px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;cursor:pointer}
+nav button svg{width:24px;height:24px}
+nav button.on{color:var(--rose)}
+@media(min-width:900px){
+  body{padding-bottom:0;padding-left:200px}
+  nav{top:0;bottom:0;right:auto;width:200px;flex-direction:column;justify-content:flex-start;padding:80px 10px;border-top:0;border-right:1px solid var(--line)}
+  nav button{flex:0;flex-direction:row;font-size:15px;gap:12px;padding:12px 14px;border-radius:12px}
+  nav button.on{background:var(--card)}
+  header{padding-left:24px}
+}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.muted{color:var(--tx2);font-size:14px}
+.small{font-size:12px}
+h2{font-size:17px;margin:4px 0 12px}
+h3{font-size:15px;margin:0 0 8px}
+.row{display:flex;gap:10px;align-items:center}
+.between{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(min-width:700px){.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}}
+.btn{background:linear-gradient(135deg,var(--rose),var(--rose2));color:#2a1a14;border:0;border-radius:12px;padding:12px 16px;font-weight:600;font-size:15px;cursor:pointer}
+.btn.sec{background:var(--bg2);color:var(--tx);border:1px solid var(--line)}
+.btn.sm{padding:7px 11px;font-size:13px;border-radius:10px}
+.btn.danger{background:none;color:var(--bad);border:1px solid var(--bad)}
+.btn.block{width:100%}
+.fab{position:fixed;right:18px;bottom:calc(88px + var(--safe-b));z-index:4;border-radius:50px;padding:14px 20px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+@media(min-width:900px){.fab{bottom:24px}}
+input,select,textarea{width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:11px 12px;font-size:16px;font-family:inherit}
+textarea{min-height:70px}
+label{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
+.list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.list .item:last-child{border-bottom:0}
+.item .t{font-weight:600}
+.pill{display:inline-block;font-size:11px;padding:3px 8px;border-radius:20px;background:var(--bg2);border:1px solid var(--line);color:var(--tx2);white-space:nowrap}
+.pill.ok{color:var(--ok);border-color:rgba(124,207,164,.4)}
+.pill.warn{color:var(--warn);border-color:rgba(240,184,107,.4)}
+.pill.bad{color:var(--bad);border-color:rgba(239,138,138,.4)}
+.pill.mirra{color:var(--rose);border-color:rgba(227,179,160,.5)}
+.pill.maison{color:var(--gold);border-color:rgba(236,211,163,.5)}
+/* hero */
+.hero{text-align:center;background:radial-gradient(circle at 50% 30%,#2c3347,#1c2230 70%);padding:22px 16px}
+.ring{position:relative;width:230px;height:230px;margin:6px auto 10px}
+.ring svg{transform:rotate(-90deg)}
+.ring .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .v{font-size:30px;font-weight:700;background:linear-gradient(135deg,var(--gold),var(--rose));-webkit-background-clip:text;background-clip:text;color:transparent}
+.split{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.split div{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:120px}
+.split b{display:block;font-size:17px}
+.kpi b{display:block;font-size:22px;margin-top:2px}
+.banner{background:rgba(240,184,107,.12);border:1px solid rgba(240,184,107,.4);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+.motto{font-style:italic;color:var(--rose);margin-top:10px}
+/* modal */
+.modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg2);width:100%;max-width:620px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + var(--safe-b));border:1px solid var(--line)}
+@media(min-width:700px){.modal{align-items:center}.sheet{border-radius:20px}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:20px;padding:8px 12px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--rose);color:#2a1a14;border-color:var(--rose)}
+.empty{text-align:center;color:var(--tx2);padding:26px 10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + var(--safe-b));background:var(--ok);color:#10281b;padding:10px 16px;border-radius:12px;font-weight:600;z-index:30;opacity:0;transition:opacity .25s}
+.toast.show{opacity:1}
+.ord{width:26px;height:26px;border-radius:50%;background:var(--rose);color:#2a1a14;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.rotaItem{flex-wrap:wrap}.rotaItem>.row:first-child{flex:1 1 220px}
+.done .t{text-decoration:line-through;opacity:.6}
+.tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header><h1>Jordânia <span>Vendas</span></h1><span class="muted small" id="hdrDate"></span></header>
+<main id="app"></main>
+<nav id="nav"></nav>
+<div class="toast" id="toast"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* =========================================================
+   Jordânia Vendas — v1 (módulo do vendedor)
+   Dados ficam no próprio aparelho (localStorage).
+   ========================================================= */
+const KEY='jordania-vendas-v1';
+const MARCAS={mirra:'Mirra Cosméticos',maison:'Maison Visage'};
+const PAGTOS=['Dinheiro','Pix','Link de pagamento','Boleto','Cartão de débito','Cartão de crédito'];
+const CIDADES=['Ipatinga','Coronel Fabriciano','Timóteo','Santana do Paraíso','Belo Oriente','Caratinga','Governador Valadares','Outra'];
+const FRASES=['Cada visita é uma semente. Hoje é dia de colher!','Seu esforço de hoje é o salário do mês que vem.','Cliente bem atendido volta. Bora!','Pequenos pedidos somam grandes conquistas.','Você já está mais perto da meta do que ontem.'];
+
+const DEFAULT={
+  config:{nome:'Jordânia',ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true},
+  clientes:[],visitas:[],vendas:[],rotas:{}
+};
+let db=load();
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){if(d.config&&!d.config.configurado)d.config=Object.assign({},d.config,{ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true});const o=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});return o;}}catch(e){}return structuredClone(DEFAULT);}
+function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ---------- utilidades ---------- */
+const brl=v=>(+v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const hoje=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10);};
+const fmtD=s=>s?s.split('-').reverse().join('/'):'—';
+const mesDe=s=>s.slice(0,7);
+const mesAtual=()=>hoje().slice(0,7);
+const nomeMes=(ym,off=0)=>{const[y,m]=ym.split('-').map(Number);const d=new Date(y,m-1+off,1);return d.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});};
+const diasDesde=s=>s?Math.floor((new Date(hoje())-new Date(s))/864e5):null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cli=id=>db.clientes.find(c=>c.id===id);
+const nomeCli=c=>c?(c.fantasia||c.nome):'(cliente removido)';
+function enderecoTxt(c){if(!c)return'';return[c.rua&&(c.rua+(c.numero?', '+c.numero:'')),c.bairro,c.cidade,'MG'].filter(Boolean).join(' - ');}
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1800);}
+/* Pagamento e parcelas: a comissão só entra quando o dinheiro cai.
+   À vista (dinheiro, Pix, débito): cai no dia da venda.
+   Cartão de crédito / link: cada parcela cai sozinha na data dela.
+   Boleto: cai quando a Jordânia marca a parcela como paga. */
+const AVISTA=['Dinheiro','Pix','Cartão de débito'];
+const AUTO=['Cartão de crédito','Link de pagamento'];
+function addMeses(ymd,n){const[y,m,d]=ymd.split('-').map(Number);const ult=new Date(y,m-1+n+1,0).getDate();const x=new Date(y,m-1+n,Math.min(d,ult));return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;}
+function gerarParcelas(v,antigas){
+  if(AVISTA.includes(v.pagto))return[{venc:v.data,valor:+v.valor||0,pago:true,dataPago:v.data}];
+  const n=Math.max(1,+v.parcelas||1),tot=Math.round((+v.valor||0)*100),base=Math.floor(tot/n),venc1=v.venc1||addMeses(v.data,1);
+  return Array.from({length:n},(_,i)=>{const a=antigas&&antigas[i]&&antigas.length===n?antigas[i]:{};return{venc:addMeses(venc1,i),valor:(i===n-1?tot-base*(n-1):base)/100,pago:!!a.pago,dataPago:a.dataPago||null};});
+}
+function recebidaEm(v,p){if(AUTO.includes(v.pagto))return p.venc<=hoje()?p.venc:null;return p.pago?(p.dataPago||p.venc):null;}
+function taxa(v){return (+(v.marca==='maison'?db.config.comMaison:db.config.comMirra)||0)/100;}
+function marcarPago(vid,i){const v=db.vendas.find(x=>x.id===vid);const p=v.pp[i];p.pago=!p.pago;p.dataPago=p.pago?hoje():null;save();if(p.pago)toast(`+ ${brl(p.valor*taxa(v))} de comissão! 🎉`);render();}
+function comissaoVenda(v){const p=v.marca==='maison'?db.config.comMaison:db.config.comMirra;return (+v.valor||0)*(+p||0)/100;}
+function ultimaVisita(cid){let u=null;for(const v of db.visitas)if(v.clienteId===cid&&(!u||v.data>u))u=v.data;for(const v of db.vendas)if(v.clienteId===cid&&(!u||v.data>u))u=v.data;return u;}
+function statusVisita(d){const n=diasDesde(d);if(n===null)return['Nunca visitado','bad'];if(n<=15)return[n===0?'Visitado hoje':`Há ${n} dia${n>1?'s':''}`,'ok'];if(n<=30)return[`Há ${n} dias`,'warn'];return[`Há ${n} dias`,'bad'];}
+
+/* ---------- navegação ---------- */
+const ICON={
+ inicio:'<path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+ clientes:'<circle cx="9" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 010 8M22 21c0-3-2-5-4-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+ rota:'<path d="M12 22s7-6.5 7-12a7 7 0 10-14 0c0 5.5 7 12 7 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.5" fill="currentColor"/>',
+ vendas:'<path d="M3 4h2l2.5 11h11L21 7H6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="9" cy="19.5" r="1.5" fill="currentColor"/><circle cx="17" cy="19.5" r="1.5" fill="currentColor"/>',
+ ajustes:'<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
+};
+const TELAS={inicio:'Início',clientes:'Clientes',rota:'Rota do dia',vendas:'Vendas',ajustes:'Ajustes'};
+let tela='inicio';
+function renderNav(){document.getElementById('nav').innerHTML=Object.entries(TELAS).map(([k,t])=>`<button class="${k===tela?'on':''}" onclick="go('${k}')"><svg viewBox="0 0 24 24">${ICON[k]}</svg>${t}</button>`).join('');}
+function go(t){tela=t;render();window.scrollTo(0,0);}
+function render(){renderNav();document.getElementById('hdrDate').textContent=new Date().toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'short'});document.getElementById('app').innerHTML=VIEWS[tela]();}
+
+/* ---------- cálculos do mês ---------- */
+function resumoMes(ym=mesAtual()){
+  const vs=db.vendas.filter(v=>mesDe(v.data)===ym);
+  const tot={mirra:0,maison:0};
+  vs.forEach(v=>{tot[v.marca]+=+v.valor||0;});
+  let comissao=0,pendMes=0,futuro=0;
+  db.vendas.forEach(v=>(v.pp||[]).forEach(p=>{const r=recebidaEm(v,p),c=p.valor*taxa(v);
+    if(r&&mesDe(r)===ym)comissao+=c;
+    else if(!r&&mesDe(p.venc)<=ym&&ym===mesAtual())pendMes+=c;
+    else if(!r)futuro+=c;}));
+  const vendido=tot.mirra+tot.maison;
+  return{vs,tot,vendido,comissao,pendMes,futuro,salario:(+db.config.ajudaCusto||0)+comissao};
+}
+
+/* ---------- telas ---------- */
+const VIEWS={};
+VIEWS.inicio=()=>{
+  const r=resumoMes(), meta=+db.config.meta||0, pct=meta?Math.min(100,r.vendido/meta*100):0;
+  const R=100,C=2*Math.PI*R,off=C*(1-pct/100);
+  const frase=FRASES[new Date().getDate()%FRASES.length];
+  const rotaHoje=(db.rotas[hoje()]||[]);
+  const feitas=rotaHoje.filter(x=>x.feito).length;
+  const esquecidos=db.clientes.map(c=>({c,u:ultimaVisita(c.id)})).filter(x=>x.u===null||diasDesde(x.u)>30).sort((a,b)=>(a.u||'')<(b.u||'')?-1:1);
+  const visitasMes=db.visitas.filter(v=>mesDe(v.data)===mesAtual()).length;
+  return `
+  ${!db.config.configurado?`<div class="banner">⚠️ A ajuda de custo (${brl(db.config.ajudaCusto)}) e a comissão (${db.config.comMirra}%) são valores de exemplo. Ajuste em <a href="#" onclick="go('ajustes');return false" style="color:inherit"><b>Ajustes</b></a>.</div>`:''}
+  <div class="card hero">
+    <div class="muted">Olá, ${esc(db.config.nome)}! Seu salário previsto para <b>${nomeMes(mesAtual(),1)}</b></div>
+    <div class="ring">
+      <svg viewBox="0 0 230 230" width="230" height="230">
+        <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#ecd3a3"/><stop offset="1" stop-color="#c98f7a"/></linearGradient></defs>
+        <circle cx="115" cy="115" r="${R}" stroke="#2f3a50" stroke-width="14" fill="none"/>
+        <circle cx="115" cy="115" r="${R}" stroke="url(#g)" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}" style="transition:stroke-dashoffset 1s"/>
+      </svg>
+      <div class="c"><div class="v">${brl(r.salario)}</div><div class="muted small">ajuda de custo + comissão</div><div class="small" style="margin-top:6px;color:var(--gold)">${pct.toFixed(0)}% da meta de vendas</div></div>
+    </div>
+    <div class="split">
+      <div><span class="muted small">Ajuda de custo</span><b>${brl(db.config.ajudaCusto)}</b></div>
+      <div><span class="muted small">Comissão já recebida</span><b style="color:var(--rose)">+ ${brl(r.comissao)}</b></div>
+    </div>
+    ${r.pendMes>0?`<div class="small" style="margin-top:10px;color:var(--warn)">+ ${brl(r.pendMes)} de comissão esperando pagamento este mês (boletos). Se tudo for pago: <b>${brl(r.salario+r.pendMes)}</b></div>`:''}
+    ${r.futuro>0?`<div class="muted small" style="margin-top:4px">${brl(r.futuro)} em comissão de parcelas que caem nos próximos meses</div>`:''}
+    ${meta&&r.vendido<meta?`<div class="muted small" style="margin-top:10px">Faltam ${brl(meta-r.vendido)} em vendas para bater a meta de ${brl(meta)}.</div>`:meta?`<div style="margin-top:10px;color:var(--ok)">🎉 Meta do mês batida!</div>`:''}
+    <div class="motto">“${frase}”</div>
+  </div>
+
+  <div class="grid4">
+    <div class="card kpi"><span class="muted small">Vendido no mês</span><b>${brl(r.vendido)}</b></div>
+    <div class="card kpi"><span class="muted small">Pedidos no mês</span><b>${r.vs.length}</b></div>
+    <div class="card kpi"><span class="muted small">Mirra / Maison</span><b class="small" style="font-size:15px">${brl(r.tot.mirra)}<br>${brl(r.tot.maison)}</b></div>
+    <div class="card kpi"><span class="muted small">Visitas no mês</span><b>${visitasMes}</b></div>
+  </div>
+
+  <div class="card">
+    <div class="row between"><h2>Rota de hoje</h2><button class="btn sm sec" onclick="go('rota')">Abrir</button></div>
+    ${rotaHoje.length?`<div class="muted">${feitas} de ${rotaHoje.length} visitas feitas</div>`:`<div class="muted">Nenhuma rota montada para hoje. <a href="#" style="color:var(--rose)" onclick="go('rota');return false">Montar rota</a></div>`}
+  </div>
+
+  <div class="card">
+    <h2>Clientes esperando visita</h2>
+    <div class="muted small" style="margin-top:-8px;margin-bottom:6px">Sem atendimento há mais de 30 dias</div>
+    ${esquecidos.length?`<div class="list">${esquecidos.slice(0,6).map(({c,u})=>{const[s,k]=statusVisita(u);return`<div class="item"><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(c.bairro||'')} ${esc(c.cidade||'')}</div></div><div class="row"><span class="pill ${k}">${s}</span><button class="btn sm sec" onclick="addRota('${c.id}')">+ Rota</button></div></div>`}).join('')}</div>`:`<div class="muted">Tudo em dia! 👏</div>`}
+  </div>
+  <button class="btn fab" onclick="formVenda()">+ Nova venda</button>`;
+};
+
+let filtroCli='';
+VIEWS.clientes=()=>{
+  const q=filtroCli.toLowerCase();
+  const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  return `
+  <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
+  <div class="card list" id="lstCli">${listaClientes(lst)}</div>
+  <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
+};
+function listaClientes(lst){
+  if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
+  if(!lst.length)return`<div class="empty">Nenhum cliente ainda.<br>Toque em <b>+ Novo cliente</b> para começar.</div>`;
+  return lst.map(c=>{const[s,k]=statusVisita(ultimaVisita(c.id));return`<div class="item" onclick="verCliente('${c.id}')" style="cursor:pointer"><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(c.fantasia?c.nome+' · ':'')}${esc(c.bairro||'')}${c.cidade?' · '+esc(c.cidade):''}</div></div><span class="pill ${k}">${s}</span></div>`}).join('');
+}
+
+VIEWS.rota=()=>{
+  const d=hoje(), rota=db.rotas[d]||[];
+  const naRota=new Set(rota.map(r=>r.clienteId));
+  const sug=db.clientes.filter(c=>!naRota.has(c.id)).map(c=>({c,u:ultimaVisita(c.id)})).sort((a,b)=>(a.u||'')<(b.u||'')?-1:1);
+  return `
+  <div class="card">
+    <div class="row between wrap"><h2>Rota de ${fmtD(d)}</h2>${rota.length?`<button class="btn sm" onclick="abrirMaps()">🗺️ Abrir no Google Maps</button>`:''}</div>
+    ${rota.length?`<div class="list">${rota.map((r,i)=>{const c=cli(r.clienteId);return`<div class="item rotaItem ${r.feito?'done':''}">
+      <div class="row" style="align-items:flex-start"><div class="ord">${i+1}</div><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(enderecoTxt(c))}</div></div></div>
+      <div class="row" style="flex:none;gap:6px;margin-left:auto">
+        <button class="btn sm sec" onclick="moverRota(${i},-1)" title="Subir">↑</button>
+        <button class="btn sm sec" onclick="moverRota(${i},1)" title="Descer">↓</button>
+        ${r.feito?`<span class="pill ok">Feito</span>`:`<button class="btn sm" onclick="checkin('${r.clienteId}')">Check-in</button>`}
+        <button class="btn sm sec" onclick="tirarRota(${i})" title="Remover">✕</button>
+      </div></div>`}).join('')}</div>
+      <div class="muted small" style="margin-top:8px">Dica: organize por bairro para gastar menos combustível. O Google Maps aceita até 10 paradas por vez.</div>`
+    :`<div class="empty">Sua rota de hoje está vazia.<br>Adicione clientes abaixo.</div>`}
+  </div>
+  <div class="card">
+    <h2>Adicionar à rota</h2>
+    <div class="muted small" style="margin-top:-8px;margin-bottom:6px">Quem está há mais tempo sem visita aparece primeiro</div>
+    ${sug.length?`<div class="list">${sug.map(({c,u})=>{const[s,k]=statusVisita(u);return`<div class="item"><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(c.bairro||'')} ${c.cidade?'· '+esc(c.cidade):''}</div></div><div class="row"><span class="pill ${k}">${s}</span><button class="btn sm sec" onclick="addRota('${c.id}')">+</button></div></div>`}).join('')}</div>`:`<div class="muted">${db.clientes.length?'Todos os clientes já estão na rota.':'Cadastre clientes primeiro.'}</div>`}
+  </div>`;
+};
+
+let filtroMesVendas=mesAtual();
+VIEWS.vendas=()=>{
+  const r=resumoMes(filtroMesVendas);
+  const meses=[...new Set([mesAtual(),...db.vendas.map(v=>mesDe(v.data))])].sort().reverse();
+  const vs=r.vs.slice().sort((a,b)=>b.data.localeCompare(a.data));
+  return `
+  <div class="row" style="margin-bottom:12px"><select onchange="filtroMesVendas=this.value;render()">${meses.map(m=>`<option value="${m}" ${m===filtroMesVendas?'selected':''}>${nomeMes(m)}</option>`).join('')}</select></div>
+  <div class="grid2">
+    <div class="card kpi"><span class="muted small">Total vendido</span><b>${brl(r.vendido)}</b></div>
+    <div class="card kpi"><span class="muted small">Comissão recebida</span><b style="color:var(--rose)">${brl(r.comissao)}</b></div>
+  </div>
+  ${boletosHtml()}
+  <h3 style="margin:6px 2px 8px">Vendas de ${nomeMes(filtroMesVendas)}</h3>
+  <div class="card list">
+    ${vs.length?vs.map(v=>`<div class="item" onclick="formVenda('${v.id}')" style="cursor:pointer"><div><div class="t">${esc(nomeCli(cli(v.clienteId)))}</div><div class="muted small">${fmtD(v.data)} · ${esc(v.pagto)}${v.parcelas>1?' '+v.parcelas+'x':''} ${v.produtos?'· '+esc(v.produtos):''}</div></div><div style="text-align:right"><div class="t">${brl(v.valor)}</div><span class="pill ${v.marca}">${v.marca==='mirra'?'Mirra':'Maison'}</span> <span class="muted small">+${brl(comissaoVenda(v))}</span><div class="muted small">${statusPag(v)}</div></div></div>`).join(''):`<div class="empty">Nenhuma venda em ${nomeMes(filtroMesVendas)}.</div>`}
+  </div>
+  <button class="btn fab" onclick="formVenda()">+ Nova venda</button>`;
+};
+
+VIEWS.ajustes=()=>{const c=db.config;return `
+  <div class="card">
+    <h2>Meu salário</h2>
+    <label>Seu nome</label><input id="cfNome" value="${esc(c.nome)}">
+    <label>Ajuda de custo fixa por mês (R$)</label><input id="cfAjuda" type="number" step="0.01" inputmode="decimal" value="${c.ajudaCusto}">
+    <div class="grid2">
+      <div><label>Comissão Mirra (%)</label><input id="cfMirra" type="number" step="0.1" inputmode="decimal" value="${c.comMirra}"></div>
+      <div><label>Comissão Maison Visage (%)</label><input id="cfMaison" type="number" step="0.1" inputmode="decimal" value="${c.comMaison}"></div>
+    </div>
+    <label>Meta de vendas do mês (R$)</label><input id="cfMeta" type="number" step="0.01" inputmode="decimal" value="${c.meta}">
+    <div class="muted small" style="margin-top:8px">A comissão só conta quando o dinheiro cai: à vista (dinheiro, Pix, débito) no dia da venda; cartão de crédito e link de pagamento quando cada parcela cai; boleto quando você marca como pago. Salário do mês seguinte = ajuda de custo + comissão recebida neste mês. A meta conta o total vendido no mês.</div>
+    <button class="btn block" style="margin-top:14px" onclick="salvarCfg()">Salvar</button>
+  </div>
+  <div class="card">
+    <h2>Cópia de segurança</h2>
+    <div class="muted small">Os dados ficam guardados neste aparelho. Faça uma cópia de vez em quando, ou use para passar os dados para outro aparelho.</div>
+    <div class="row wrap" style="margin-top:12px">
+      <button class="btn sec" onclick="exportar()">⬇️ Baixar cópia</button>
+      <label class="btn sec" style="margin:0;color:var(--tx)">⬆️ Restaurar cópia<input type="file" accept="application/json" style="display:none" onchange="importar(this)"></label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Instalar no celular</h2>
+    <div class="muted small"><b>iPhone:</b> abra no Safari, toque em Compartilhar e depois em “Adicionar à Tela de Início”.<br><b>Android:</b> no Chrome, toque nos três pontinhos e em “Instalar app”.</div>
+  </div>
+  <div class="card"><button class="btn sec" onclick="demo()">Carregar dados de exemplo</button> <button class="btn danger" onclick="apagarTudo()">Apagar tudo</button></div>`;};
+
+function statusPag(v){const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return k===n?'<span style="color:var(--ok)">pago</span>':`${k}/${n} parcelas pagas`;}
+function boletosHtml(){
+  const pend=[];db.vendas.filter(v=>v.pagto==='Boleto').forEach(v=>v.pp.forEach((p,i)=>{if(!p.pago)pend.push({v,p,i});}));
+  if(!pend.length)return'';
+  pend.sort((a,b)=>a.p.venc.localeCompare(b.p.venc));
+  return`<div class="card"><h2>Boletos a receber</h2><div class="muted small" style="margin-top:-8px;margin-bottom:6px">Toque em “Pago” quando o cliente pagar, e a comissão entra no mês</div><div class="list">${pend.slice(0,15).map(({v,p,i})=>{const venc=p.venc<hoje(),hj=p.venc===hoje();return`<div class="item"><div><div class="t">${esc(nomeCli(cli(v.clienteId)))}</div><div class="muted small">Parcela ${i+1}/${v.pp.length} · ${brl(p.valor)} · comissão ${brl(p.valor*taxa(v))}</div></div><div class="row"><span class="pill ${venc?'bad':hj?'warn':''}">${venc?'Venceu ':'Vence '}${fmtD(p.venc).slice(0,5)}</span><button class="btn sm" onclick="marcarPago('${v.id}',${i})">Pago</button></div></div>`}).join('')}</div>${pend.length>15?`<div class="muted small">e mais ${pend.length-15}...</div>`:''}</div>`;
+}
+
+/* ---------- modais ---------- */
+function modal(html){document.getElementById('modalRoot').innerHTML=`<div class="modal" onclick="if(event.target===this)fechar()"><div class="sheet">${html}</div></div>`;}
+function fechar(){document.getElementById('modalRoot').innerHTML='';}
+const val=id=>document.getElementById(id).value.trim();
+
+function formCliente(id){
+  const c=id?cli(id):{cidade:'Ipatinga'};
+  modal(`<h2>${id?'Editar':'Novo'} cliente</h2>
+  <label>Nome / Razão social *</label><input id="fNome" value="${esc(c.nome)}">
+  <label>Nome fantasia (loja, salão...)</label><input id="fFant" value="${esc(c.fantasia)}">
+  <div class="grid2"><div><label>CPF / CNPJ</label><input id="fDoc" inputmode="numeric" value="${esc(c.doc)}"></div><div><label>WhatsApp</label><input id="fTel" type="tel" placeholder="(31) 9...." value="${esc(c.tel)}"></div></div>
+  <label>Rua</label><input id="fRua" value="${esc(c.rua)}">
+  <div class="grid2"><div><label>Número</label><input id="fNum" value="${esc(c.numero)}"></div><div><label>Bairro</label><input id="fBairro" value="${esc(c.bairro)}"></div></div>
+  <div class="grid2"><div><label>Cidade</label><select id="fCid">${CIDADES.map(x=>`<option ${x===c.cidade?'selected':''}>${x}</option>`).join('')}${c.cidade&&!CIDADES.includes(c.cidade)?`<option selected>${esc(c.cidade)}</option>`:''}</select></div><div><label>CEP</label><input id="fCep" inputmode="numeric" value="${esc(c.cep)}"></div></div>
+  <label>Observações</label><textarea id="fObs">${esc(c.obs)}</textarea>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="salvarCliente('${id||''}')">Salvar</button></div>
+  ${id?`<button class="btn danger block" style="margin-top:10px" onclick="removerCliente('${id}')">Excluir cliente</button>`:''}`);
+}
+function salvarCliente(id){
+  const d={nome:val('fNome'),fantasia:val('fFant'),doc:val('fDoc'),tel:val('fTel'),rua:val('fRua'),numero:val('fNum'),bairro:val('fBairro'),cidade:val('fCid'),cep:val('fCep'),obs:val('fObs')};
+  if(!d.nome){alertMsg('Informe o nome do cliente.');return;}
+  if(id)Object.assign(cli(id),d);else db.clientes.push({id:uid(),criado:hoje(),...d});
+  save();fechar();toast('Cliente salvo');render();
+}
+function alertMsg(t){toast(t);}
+function removerCliente(id){if(!confirm('Excluir este cliente? As vendas dele continuam no histórico.'))return;db.clientes=db.clientes.filter(c=>c.id!==id);save();fechar();render();}
+
+function verCliente(id){
+  const c=cli(id), u=ultimaVisita(id), [s,k]=statusVisita(u);
+  const hist=[...db.vendas.filter(v=>v.clienteId===id).map(v=>({d:v.data,t:`Venda ${brl(v.valor)} · ${v.marca==='mirra'?'Mirra':'Maison'}${v.produtos?' · '+v.produtos:''}`})),...db.visitas.filter(v=>v.clienteId===id).map(v=>({d:v.data,t:`Visita: ${v.resultado}${v.obs?' · '+v.obs:''}`}))].sort((a,b)=>b.d.localeCompare(a.d));
+  const tot=db.vendas.filter(v=>v.clienteId===id).reduce((s,v)=>s+(+v.valor||0),0);
+  const fone=(c.tel||'').replace(/\D/g,'');
+  modal(`<div class="row between"><h2 style="margin:0">${esc(nomeCli(c))}</h2><span class="pill ${k}">${s}</span></div>
+  ${c.fantasia?`<div class="muted">${esc(c.nome)}</div>`:''}
+  <div class="muted small" style="margin-top:6px">${esc(enderecoTxt(c))}${c.cep?' · CEP '+esc(c.cep):''}</div>
+  ${c.doc?`<div class="muted small">CPF/CNPJ: ${esc(c.doc)}</div>`:''}
+  ${c.obs?`<div class="small" style="margin-top:6px">📝 ${esc(c.obs)}</div>`:''}
+  <div class="muted small" style="margin-top:6px">Total comprado: <b style="color:var(--tx)">${brl(tot)}</b></div>
+  <div class="chips" style="margin:14px 0">
+    <button class="chip" onclick="fechar();formVenda(null,'${id}')">🛍️ Nova venda</button>
+    <button class="chip" onclick="checkin('${id}')">📍 Registrar visita</button>
+    <button class="chip" onclick="addRota('${id}');fechar()">➕ Rota de hoje</button>
+    ${enderecoTxt(c)?`<a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoTxt(c))}" style="text-decoration:none">🗺️ Mapa</a>`:''}
+    ${fone?`<a class="chip" target="_blank" rel="noopener" href="https://wa.me/55${fone.replace(/^55/,'')}" style="text-decoration:none">💬 WhatsApp</a>`:''}
+    <button class="chip" onclick="formCliente('${id}')">✏️ Editar</button>
+  </div>
+  <h3>Histórico</h3>
+  <div class="list">${hist.length?hist.map(h=>`<div class="item"><div class="small">${esc(h.t)}</div><span class="muted small">${fmtD(h.d)}</span></div>`).join(''):'<div class="muted small">Sem histórico ainda.</div>'}</div>
+  <button class="btn sec block" style="margin-top:14px" onclick="fechar()">Fechar</button>`);
+}
+
+function checkin(cid){
+  const c=cli(cid);
+  modal(`<h2>Visita: ${esc(nomeCli(c))}</h2>
+  <label>Data</label><input id="vData" type="date" value="${hoje()}">
+  <label>Como foi?</label>
+  <div class="chips" id="vRes">${['Vendeu','Não comprou','Cliente ausente','Voltar depois'].map((x,i)=>`<button class="chip ${i===1?'on':''}" onclick="selChip(this)">${x}</button>`).join('')}</div>
+  <label>Observação</label><textarea id="vObs" placeholder="Ex.: pediu para voltar dia 15, gostou do sérum..."></textarea>
+  <label class="row" style="color:var(--tx2)"><input type="checkbox" id="vGeo" style="width:auto"> Registrar minha localização</label>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="salvarVisita('${cid}')">Salvar visita</button></div>`);
+}
+function selChip(b){b.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');}
+function salvarVisita(cid){
+  const v={id:uid(),clienteId:cid,data:val('vData')||hoje(),resultado:document.querySelector('#vRes .on').textContent,obs:val('vObs')};
+  const fim=()=>{db.visitas.push(v);marcarRotaFeita(cid,v.data);save();fechar();
+    if(v.resultado==='Vendeu'){toast('Visita salva, agora lance a venda');formVenda(null,cid,true);}else{toast('Visita registrada');}render();};
+  if(document.getElementById('vGeo').checked&&navigator.geolocation){navigator.geolocation.getCurrentPosition(p=>{v.geo=[p.coords.latitude,p.coords.longitude];fim();},()=>fim(),{timeout:8000});}else fim();
+}
+function marcarRotaFeita(cid,d){const r=(db.rotas[d]||[]).find(x=>x.clienteId===cid);if(r)r.feito=true;}
+
+function formVenda(id,cid,fromVisit){
+  if(!db.clientes.length&&!id){toast('Cadastre um cliente primeiro');go('clientes');formCliente();return;}
+  const v=id?db.vendas.find(x=>x.id===id):{data:hoje(),marca:'mirra',pagto:'Pix',parcelas:1,clienteId:cid||''};
+  modal(`<h2>${id?'Editar':'Nova'} venda</h2>
+  <label>Cliente *</label><select id="sCli"><option value="">Escolha...</option>${db.clientes.slice().sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b))).map(c=>`<option value="${c.id}" ${c.id===v.clienteId?'selected':''}>${esc(nomeCli(c))}</option>`).join('')}</select>
+  <label>Marca</label>
+  <div class="chips" id="sMarca">${Object.entries(MARCAS).map(([k,t])=>`<button class="chip ${k===v.marca?'on':''}" data-k="${k}" onclick="selChip(this);prevCom()">${t}</button>`).join('')}</div>
+  <label>Produtos (opcional)</label><input id="sProd" placeholder="Ex.: 2 sérum vitamina C, 1 hidratante" value="${esc(v.produtos)}">
+  <div class="grid2"><div><label>Valor total (R$) *</label><input id="sVal" type="number" step="0.01" inputmode="decimal" value="${v.valor??''}" oninput="prevCom()"></div><div><label>Data</label><input id="sData" type="date" value="${v.data}"></div></div>
+  <label>Forma de pagamento</label>
+  <div class="chips" id="sPag">${PAGTOS.map(p=>`<button class="chip ${p===v.pagto?'on':''}" onclick="selChip(this);togParc()">${p}</button>`).join('')}</div>
+  <div id="parcBox" class="grid2"><div><label>Parcelas</label><select id="sParc">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1==v.parcelas?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>1º vencimento</label><input id="sVenc" type="date" value="${v.venc1||(v.pp&&v.pp[0]&&!AVISTA.includes(v.pagto)?v.pp[0].venc:addMeses(v.data,1))}"></div></div>
+  ${id&&v.pagto==='Boleto'?`<label>Parcelas pagas</label><div class="chips">${v.pp.map((p,i)=>`<button class="chip ${p.pago?'on':''}" onclick="marcarPago('${id}',${i});fechar();formVenda('${id}')">${i+1}ª ${fmtD(p.venc).slice(0,5)} ${p.pago?'✓':''}</button>`).join('')}</div>`:''}
+  <div class="card" style="margin-top:14px;text-align:center;background:var(--card)"><span class="muted small">Sua comissão nesta venda</span><div id="sCom" style="font-size:24px;font-weight:700;color:var(--rose)">R$ 0,00</div><div id="sComObs" class="muted small"></div></div>
+  <div class="row"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="salvarVenda('${id||''}',${!!fromVisit})">Salvar venda</button></div>
+  ${id?`<button class="btn danger block" style="margin-top:10px" onclick="removerVenda('${id}')">Excluir venda</button>`:''}`);
+  prevCom();togParc();
+}
+function marcaSel(){return document.querySelector('#sMarca .on').dataset.k;}
+function prevCom(){const e=document.getElementById('sCom');if(!e)return;e.textContent=brl(comissaoVenda({marca:marcaSel(),valor:document.getElementById('sVal').value}));}
+function togParc(){const p=document.querySelector('#sPag .on').textContent;document.getElementById('parcBox').style.display=AVISTA.includes(p)?'none':'';const o=document.getElementById('sComObs');if(o)o.textContent=AVISTA.includes(p)?'Entra hoje no seu mês.':p==='Boleto'?'Entra conforme você marcar cada boleto como pago.':'Entra conforme cada parcela cair.';}
+function salvarVenda(id,fromVisit){
+  const pag=document.querySelector('#sPag .on').textContent;
+  const d={clienteId:val('sCli'),marca:marcaSel(),produtos:val('sProd'),valor:parseFloat(val('sVal')),data:val('sData')||hoje(),pagto:pag,parcelas:AVISTA.includes(pag)?1:+val('sParc'),venc1:AVISTA.includes(pag)?null:(val('sVenc')||null)};
+  if(!d.clienteId){toast('Escolha o cliente');return;}
+  if(!(d.valor>0)){toast('Informe o valor da venda');return;}
+  if(id){const v=db.vendas.find(x=>x.id===id);d.pp=gerarParcelas(d,v.pagto===d.pagto?v.pp:null);Object.assign(v,d);}
+  else{d.pp=gerarParcelas(d);db.vendas.push({id:uid(),...d});marcarRotaFeita(d.clienteId,d.data);}
+  save();fechar();
+  if(!id){const com=comissaoVenda(d);toast(AVISTA.includes(d.pagto)?`+ ${brl(com)} de comissão! 🎉`:`${brl(com)} de comissão a caminho 🎉`);}else toast('Venda atualizada');
+  render();
+}
+function removerVenda(id){if(!confirm('Excluir esta venda?'))return;db.vendas=db.vendas.filter(v=>v.id!==id);save();fechar();render();}
+
+/* ---------- rota ---------- */
+function addRota(cid){const d=hoje();db.rotas[d]=db.rotas[d]||[];if(!db.rotas[d].some(r=>r.clienteId===cid))db.rotas[d].push({clienteId:cid,feito:false});save();toast('Adicionado à rota de hoje');render();}
+function tirarRota(i){db.rotas[hoje()].splice(i,1);save();render();}
+function moverRota(i,dir){const r=db.rotas[hoje()],j=i+dir;if(j<0||j>=r.length)return;[r[i],r[j]]=[r[j],r[i]];save();render();}
+function abrirMaps(){
+  const pend=(db.rotas[hoje()]||[]).filter(r=>!r.feito).map(r=>enderecoTxt(cli(r.clienteId))).filter(Boolean).slice(0,10);
+  if(!pend.length){toast('Nenhum endereço pendente');return;}
+  const dest=pend.pop();
+  let url=`https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(dest)}`;
+  if(pend.length)url+=`&waypoints=${encodeURIComponent(pend.join('|'))}`;
+  window.open(url,'_blank');
+}
+
+/* ---------- ajustes ---------- */
+function salvarCfg(){Object.assign(db.config,{nome:val('cfNome')||'Jordânia',ajudaCusto:+val('cfAjuda')||0,comMirra:+val('cfMirra')||0,comMaison:+val('cfMaison')||0,meta:+val('cfMeta')||0,configurado:true});save();toast('Ajustes salvos');go('inicio');}
+function exportar(){const b=new Blob([JSON.stringify(db,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`jordania-vendas-${hoje()}.json`;a.click();}
+function importar(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.clientes)throw 0;if(!confirm('Substituir os dados deste aparelho pela cópia?'))return;db=Object.assign(structuredClone(DEFAULT),d);save();toast('Cópia restaurada');render();}catch(e){toast('Arquivo inválido');}};r.readAsText(f);}
+function apagarTudo(){if(!confirm('Apagar TODOS os clientes, visitas e vendas deste aparelho?'))return;db=structuredClone(DEFAULT);save();render();}
+function demo(){
+  if(db.clientes.length&&!confirm('Adicionar clientes e vendas de exemplo aos dados atuais?'))return;
+  const ex=[['Maria Aparecida Silva','Salão Bela Vista','Rua Diamantina','210','Cariru','Ipatinga'],['Ana Paula Costa','Studio Ana Estética','Av. Pedro Linhares Gomes','1500','Centro','Ipatinga'],['Juliana Ferreira','Espaço Ju Beauty','Rua Uberlândia','45','Bom Retiro','Ipatinga'],['Cláudia Martins','Clínica Pele Viva','Av. Magalhães Pinto','800','Centro','Coronel Fabriciano'],['Fernanda Rocha','','Rua Belo Horizonte','33','Timirim','Timóteo'],['Patrícia Gomes','Perfumaria Encanto','Av. Acesita','1200','Centro-Sul','Timóteo']];
+  const ids=ex.map(([nome,fantasia,rua,numero,bairro,cidade])=>{const id=uid();db.clientes.push({id,nome,fantasia,rua,numero,bairro,cidade,tel:'',doc:'',cep:'',obs:'',criado:hoje()});return id;});
+  const d=n=>{const x=new Date();x.setDate(x.getDate()-n);x.setMinutes(x.getMinutes()-x.getTimezoneOffset());return x.toISOString().slice(0,10);};
+  const ym=mesAtual();const ok=s=>mesDe(s)===ym?s:hoje();
+  db.vendas.push({id:uid(),clienteId:ids[0],marca:'mirra',produtos:'Kit sérum + hidratante',valor:780,data:ok(d(2)),pagto:'Pix',parcelas:1},{id:uid(),clienteId:ids[1],marca:'maison',produtos:'Linha anti-idade',valor:1450,data:ok(d(4)),pagto:'Cartão de crédito',parcelas:3},{id:uid(),clienteId:ids[3],marca:'mirra',produtos:'Protetores solares',valor:960,data:ok(d(1)),pagto:'Boleto',parcelas:2,venc1:d(3)});
+  db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});
+  db.visitas.push({id:uid(),clienteId:ids[2],data:d(40),resultado:'Voltar depois',obs:'Pediu catálogo novo'},{id:uid(),clienteId:ids[4],data:d(20),resultado:'Não comprou',obs:''});
+  save();toast('Dados de exemplo carregados');go('inicio');
+}
+
+db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});
+render();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
