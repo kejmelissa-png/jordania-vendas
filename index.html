@@ -67,7 +67,8 @@ label{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
 .pill.warn{color:var(--warn);border-color:rgba(240,184,107,.4)}
 .pill.bad{color:var(--bad);border-color:rgba(239,138,138,.4)}
 .pill.mirra{color:var(--rose);border-color:rgba(227,179,160,.5)}
-.pill.outra{color:#9fc3e8;border-color:rgba(159,195,232,.5)}
+.pill.outra{color:#c9c9c9;border-color:rgba(201,201,201,.5)}
+.pill.olya{color:#9fc3e8;border-color:rgba(159,195,232,.5)}
 .pill.maison{color:var(--gold);border-color:rgba(236,211,163,.5)}
 /* hero */
 .hero{text-align:center;background:radial-gradient(circle at 50% 30%,#2c3347,#1c2230 70%);padding:22px 16px}
@@ -135,8 +136,11 @@ table.rel td.n,table.rel th.n{text-align:right;white-space:nowrap}
    Dados ficam no próprio aparelho (localStorage).
    ========================================================= */
 const KEY='jordania-vendas-v1';
-const MARCAS={mirra:'Mirra Cosméticos',maison:'Maison Visage',outra:'Outras marcas'};
-const MARCA_CURTA={mirra:'Mirra',maison:'Maison',outra:'Outra'};
+const MARCAS={mirra:'Mirra Cosméticos',maison:'Maison Visage',olya:'OLYA',outra:'Outras marcas'};
+const MARCA_CURTA={mirra:'Mirra',maison:'Maison',olya:'OLYA',outra:'Outra'};
+const COMKEY={mirra:'comMirra',maison:'comMaison',olya:'comOlya',outra:'comOutras'};
+const zeroMarcas=()=>Object.fromEntries(Object.keys(MARCAS).map(k=>[k,0]));
+function comissaoTot(t){const c=db.config;return Object.keys(COMKEY).reduce((s,k)=>s+(t[k]||0)*(+(c[COMKEY[k]]??15)||0)/100,0);}
 const MODS={direta:'Venda direta',crediario:'Crediário',consignado:'Consignado'};
 const PRAZO='A prazo';
 const PAGTOS=['Dinheiro','Pix','Link de pagamento','Boleto','Cartão de débito','Cartão de crédito','A prazo'];
@@ -144,7 +148,7 @@ const CIDADES=['Ipatinga','Coronel Fabriciano','Timóteo','Santana do Paraíso',
 const FRASES=['Cada visita é uma semente. Hoje é dia de colher!','Seu esforço de hoje é o salário do mês que vem.','Cliente bem atendido volta. Bora!','Pequenos pedidos somam grandes conquistas.','Você já está mais perto da meta do que ontem.'];
 
 const DEFAULT={
-  config:{nome:'Jordânia',ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true,comOutras:15},
+  config:{nome:'Jordânia',ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true,comOutras:15,comOlya:15},
   clientes:[],visitas:[],vendas:[],rotas:{},consig:[]
 };
 let db=load();
@@ -172,6 +176,8 @@ function toast(t){const e=document.getElementById('toast');e.textContent=t;e.cla
 const AVISTA=['Dinheiro','Pix','Cartão de débito'];
 const AUTO=['Cartão de crédito','Link de pagamento'];
 function addMeses(ymd,n){const[y,m,d]=ymd.split('-').map(Number);const ult=new Date(y,m-1+n+1,0).getDate();const x=new Date(y,m-1+n,Math.min(d,ult));return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;}
+function migrar(){db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);(v.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';});});
+  (db.consig||[]).forEach(mv=>(mv.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';}));}
 function gerarParcelas(v,antigas){
   if(v.pagto===PRAZO)return[];
   if(AVISTA.includes(v.pagto))return[{venc:v.data,valor:+v.valor||0,pago:true,dataPago:v.data}];
@@ -192,7 +198,7 @@ function recebimentos(v){
 function pendencias(v){
   if(v.pagto===PRAZO){const r=r2((+v.valor||0)-pagoPrazo(v));return r>0.004?[{venc:v.prazo||v.data,valor:r}]:[];}
   return(v.pp||[]).filter(p=>!recebidaEm(v,p)).map(p=>({venc:p.venc,valor:p.valor}));}
-function totaisMarca(v){const t={mirra:0,maison:0,outra:0};
+function totaisMarca(v){const t=zeroMarcas();
   if(temItens(v)){const s=somaItens(v.itens),f=s?(+v.valor||0)/s:1;v.itens.forEach(i=>{t[MARCAS[i.m]?i.m:'mirra']+=(+i.q||0)*(+i.p||0)*f;});}
   else t[MARCAS[v.marca]?v.marca:'mirra']+=+v.valor||0;return t;}
 function taxa(v){return v.valor?comissaoVenda(v)/v.valor:0;}
@@ -200,7 +206,7 @@ function marcaTxt(v){const t=totaisMarca(v);return Object.keys(MARCA_CURTA).filt
 function marcaPill(v){const t=totaisMarca(v);const ks=Object.keys(MARCA_CURTA).filter(k=>t[k]>0);return(ks.length?ks:['mirra']).map(k=>`<span class="pill ${k}">${MARCA_CURTA[k]}</span>`).join(' ')+(v.mod&&v.mod!=='direta'?` <span class="pill">${MODS[v.mod]}</span>`:'');}
 function produtosTxt(v){return temItens(v)?v.itens.map(i=>`${i.q}x ${i.n}`).join(', '):(v.produtos||'');}
 function marcarPago(vid,i){const v=db.vendas.find(x=>x.id===vid);const p=v.pp[i];p.pago=!p.pago;p.dataPago=p.pago?hoje():null;save();if(p.pago)toast(`+ ${brl(p.valor*taxa(v))} de comissão! 🎉`);render();}
-function comissaoVenda(v){const t=totaisMarca(v),c=db.config;return t.mirra*(+c.comMirra||0)/100+t.maison*(+c.comMaison||0)/100+t.outra*(+(c.comOutras??15)||0)/100;}
+function comissaoVenda(v){return comissaoTot(totaisMarca(v));}
 function ultimaVisita(cid){let u=null;for(const v of db.visitas)if(v.clienteId===cid&&(!u||v.data>u))u=v.data;for(const v of db.vendas)if(v.clienteId===cid&&(!u||v.data>u))u=v.data;return u;}
 function statusVisita(d){const n=diasDesde(d);if(n===null)return['Nunca visitado','bad'];if(n<=15)return[n===0?'Visitado hoje':`Há ${n} dia${n>1?'s':''}`,'ok'];if(n<=30)return[`Há ${n} dias`,'warn'];return[`Há ${n} dias`,'bad'];}
 
@@ -223,13 +229,13 @@ function render(){renderNav();document.getElementById('hdrDate').textContent=new
 /* ---------- cálculos do mês ---------- */
 function resumoMes(ym=mesAtual()){
   const vs=db.vendas.filter(v=>mesDe(v.data)===ym);
-  const tot={mirra:0,maison:0,outra:0};
+  const tot=zeroMarcas();
   vs.forEach(v=>{const t=totaisMarca(v);for(const k in tot)tot[k]+=t[k];});
   let comissao=0,pendMes=0,futuro=0;
   db.vendas.forEach(v=>{const tx=taxa(v);
     recebimentos(v).forEach(r=>{if(mesDe(r.data)===ym)comissao+=r.valor*tx;});
     if(ym===mesAtual())pendencias(v).forEach(p=>{if(mesDe(p.venc)<=ym)pendMes+=p.valor*tx;else futuro+=p.valor*tx;});});
-  const vendido=tot.mirra+tot.maison+tot.outra;
+  const vendido=Object.values(tot).reduce((a,b)=>a+b,0);
   return{vs,tot,vendido,comissao,pendMes,futuro,salario:(+db.config.ajudaCusto||0)+comissao};
 }
 
@@ -268,7 +274,7 @@ VIEWS.inicio=()=>{
   <div class="grid4">
     <div class="card kpi"><span class="muted small">Vendido no mês</span><b>${brl(r.vendido)}</b></div>
     <div class="card kpi"><span class="muted small">Pedidos no mês</span><b>${r.vs.length}</b></div>
-    <div class="card kpi"><span class="muted small">Mirra / Maison</span><b class="small" style="font-size:15px">${brl(r.tot.mirra)}<br>${brl(r.tot.maison)}${r.tot.outra?`<br><span class="muted">Outras ${brl(r.tot.outra)}</span>`:''}</b></div>
+    <div class="card kpi"><span class="muted small">Por marca</span><b class="small" style="font-size:14px">${Object.keys(MARCA_CURTA).filter(k=>r.tot[k]||k==='mirra'||k==='maison').map(k=>`<span class="muted">${MARCA_CURTA[k]}</span> ${brl(r.tot[k])}`).join('<br>')}</b></div>
     <div class="card kpi"><span class="muted small">Visitas no mês</span><b>${visitasMes}</b></div>
   </div>
 
@@ -353,6 +359,7 @@ VIEWS.ajustes=()=>{const c=db.config;return `
     <div class="grid2">
       <div><label>Comissão Mirra (%)</label><input id="cfMirra" type="number" step="0.1" inputmode="decimal" value="${c.comMirra}"></div>
       <div><label>Comissão Maison Visage (%)</label><input id="cfMaison" type="number" step="0.1" inputmode="decimal" value="${c.comMaison}"></div>
+      <div><label>Comissão OLYA (%)</label><input id="cfOlya" type="number" step="0.1" inputmode="decimal" value="${c.comOlya??15}"></div>
       <div><label>Comissão outras marcas (%)</label><input id="cfOutras" type="number" step="0.1" inputmode="decimal" value="${c.comOutras??15}"></div>
     </div>
     <label>Meta de vendas do mês (R$)</label><input id="cfMeta" type="number" step="0.01" inputmode="decimal" value="${c.meta}">
@@ -509,7 +516,7 @@ function trocaMod(k){VF.mod=k;document.querySelectorAll('#sMod .chip').forEach(b
   if(k==='crediario')document.querySelectorAll('#sPag .chip').forEach(b=>b.classList.toggle('on',b.textContent.startsWith('A prazo')));togParc();}
 function vfTotal(){return VF.itens.length?Math.max(0,somaItens(VF.itens)-(+VF.desconto||0)):(parseFloat(VF.valorManual)||0);}
 function vfVenda(){return{itens:VF.itens,marca:VF.marca,valor:vfTotal()};}
-function ciclaMarca(k){const o=['mirra','maison','outra'],i=VF.itens[k];i.m=o[(o.indexOf(i.m)+1)%3];renderItens();}
+function ciclaMarca(k){const o=Object.keys(MARCAS),i=VF.itens[k];i.m=o[(o.indexOf(i.m)+1)%o.length];renderItens();}
 function renderItens(){
   const box=document.getElementById('sItens');if(!box)return;
   box.innerHTML=VF.itens.length?`<div class="card" style="padding:4px 12px;margin:8px 0">${VF.itens.map((i,k)=>`<div class="it">
@@ -569,14 +576,14 @@ function listaCatalogo(){
     if(PK.m&&l.marca!==PK.m)continue;
     const ps=PRODUTOS.filter(p=>p.l===l.id&&(!termos.length||termos.every(t=>nrm(p.n+' '+l.nome).includes(t))));
     if(!ps.length)continue;n+=ps.length;
-    html+=`<div class="lh"><div><b>${esc(l.nome)}</b> <span class="pill ${l.marca}">${l.marca==='mirra'?'Mirra':'Maison'}</span></div><button class="btn sm sec" onclick="verFoto('${l.id}')">📷 Foto</button></div>`;
+    html+=`<div class="lh"><div><b>${esc(l.nome)}</b> <span class="pill ${l.marca}">${MARCA_CURTA[l.marca]||l.marca}</span></div><button class="btn sm sec" onclick="verFoto('${l.id}')">📷 Foto</button></div>`;
     html+=ps.map(p=>{const qn=VF?VF.itens.filter(i=>i.pid===p.id).reduce((s,i)=>s+i.q,0):0;
       return`<div class="pr" ${PK.modo==='add'?`onclick="addProd('${p.id}')"`:`onclick="verFoto('${l.id}')"`}><div class="n">${esc(p.n)}<div class="muted small">Salão ${p.s!=null?brl(p.s):'—'} · Cliente ${p.c!=null?brl(p.c):'—'}</div></div>${PK.modo==='add'?(qn?`<span class="badge">${qn}</span>`:`<span class="btn sm">${brl(precoTab(p,tab))}</span>`):''}</div>`;}).join('');
   }
   return n?html:'<div class="empty">Nenhum produto encontrado.</div>';
 }
 function filtrosCat(){return`<input id="pkQ" placeholder="Buscar produto (ex.: leave in argan)" value="${esc(PK.q)}" oninput="PK.q=this.value;document.getElementById('pkL').innerHTML=listaCatalogo()">
-  <div class="chips" style="margin:10px 0">${[['','Todas'],['mirra','Mirra'],['maison','Maison']].map(([k,t])=>`<button class="chip ${PK.m===k?'on':''}" onclick="PK.m='${k}';selChip(this);document.getElementById('pkL').innerHTML=listaCatalogo()">${t}</button>`).join('')}</div>`;}
+  <div class="chips" style="margin:10px 0">${[['','Todas'],['mirra','Mirra'],['maison','Maison'],['olya','OLYA']].map(([k,t])=>`<button class="chip ${PK.m===k?'on':''}" onclick="PK.m='${k}';selChip(this);document.getElementById('pkL').innerHTML=listaCatalogo()">${t}</button>`).join('')}</div>`;}
 function abrirPicker(){PK.modo='add';PK.q='';
   document.getElementById('pickRoot').innerHTML=`<div class="modal"><div class="sheet" style="height:92vh;display:flex;flex-direction:column">
   <div class="row between"><h2 style="margin:0">Adicionar produto</h2><button class="btn sm" onclick="fecharPicker()">Concluir</button></div>
@@ -592,7 +599,7 @@ function itemAvulso(){const n=prompt('Nome do produto:');if(!n)return;const pr=p
   const m=confirm('É da Maison Visage? (OK = Maison, Cancelar = Mirra; dá para trocar tocando na marca)')?'maison':'mirra';VF.itens.push({pid:null,n:n.toUpperCase(),m,q:1,p:pr});fecharPicker();}
 function verFoto(lid){const l=LIN[lid];
   const root=document.getElementById('pickRoot'),prev=root.innerHTML;
-  const div=document.createElement('div');div.innerHTML=`<div class="modal" style="z-index:30" onclick="if(event.target===this)this.remove()"><div class="sheet"><div class="row between"><h2 style="margin:0">${esc(l.nome)}</h2><button class="btn sm sec" onclick="this.closest('.modal').remove()">Fechar</button></div><div class="muted small" style="margin:6px 0 10px">Página do catálogo ${l.marca==='mirra'?'Mirra':'Maison Visage'}. Arraste para ver mais.</div><div class="foto"><img src="${l.pag}" alt="Catálogo" onload="const f=this.parentNode;f.scrollTop=Math.max(0,this.offsetHeight*${l.y}-80)"></div></div></div>`;
+  const div=document.createElement('div');div.innerHTML=`<div class="modal" style="z-index:30" onclick="if(event.target===this)this.remove()"><div class="sheet"><div class="row between"><h2 style="margin:0">${esc(l.nome)}</h2><button class="btn sm sec" onclick="this.closest('.modal').remove()">Fechar</button></div><div class="muted small" style="margin:6px 0 10px">Página do catálogo ${MARCAS[l.marca]||''}. Arraste para ver mais.</div><div class="foto"><img src="${l.pag}" alt="Catálogo" onload="const f=this.parentNode;f.scrollTop=Math.max(0,this.offsetHeight*${l.y}-80)"></div></div></div>`;
   root.appendChild(div.firstChild);}
 VIEWS.catalogo=()=>{PK.modo='ver';return`<div class="card">${filtrosCat()}<div class="muted small">${PRODUTOS.length} produtos. Toque em um produto para ver a foto no catálogo.</div></div><div class="card" id="pkL">${listaCatalogo()}</div>`;};
 
@@ -669,7 +676,7 @@ async function carregarPdfjs(){if(PDFJS)return PDFJS;
   await new Promise((ok,err)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=err;document.head.appendChild(s);});
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';return PDFJS=pdfjsLib;}
 function escolherNota(){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=()=>i.files[0]&&lerArquivoNota(i.files[0]);i.click();}
-const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'outra':'mirra';
+const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'olya':'mirra';
 function acharCliente(cn){const d=(cn.doc||'').replace(/\D/g,'');
   return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>normN(c.nome)===normN(cn.nome));}
 let NOTA_ATUAL=null;
@@ -719,7 +726,7 @@ function periodo(k){const h=hoje(),d=new Date(h+'T12:00');
   render();}
 function dadosRel(){
   const vs=db.vendas.filter(v=>v.data>=RL.de&&v.data<=RL.ate&&(!RL.m||totaisMarca(v)[RL.m]>0)).sort((a,b)=>a.data.localeCompare(b.data));
-  let tot=0;const marca={mirra:0,maison:0,outra:0},pag={},mod={},prods={};
+  let tot=0;const marca=zeroMarcas(),pag={},mod={},prods={};
   vs.forEach(v=>{
     const f=temItens(v)&&somaItens(v.itens)?(+v.valor||0)/somaItens(v.itens):1;
     const linhas=temItens(v)?v.itens:[{n:v.produtos?('(sem cadastro) '+v.produtos):'(venda sem produtos detalhados)',m:MARCAS[v.marca]?v.marca:'mirra',q:1,p:+v.valor||0}];
@@ -727,11 +734,11 @@ function dadosRel(){
     linhas.forEach(i=>{if(RL.m&&i.m!==RL.m)return;const val=(+i.q||0)*(+i.p||0)*f;sub+=val;marca[i.m]=(marca[i.m]||0)+val;const k=i.m+'|'+(i.cod||'')+'|'+i.n;prods[k]=prods[k]||{n:i.n,cod:i.cod,m:i.m,q:0,v:0};prods[k].q+=+i.q||0;prods[k].v+=val;});
     tot+=sub;pag[v.pagto]=(pag[v.pagto]||0)+sub;const md=MODS[v.mod]||MODS.direta;mod[md]=(mod[md]||0)+sub;v._sub=sub;v._linhas=linhas.filter(i=>!RL.m||i.m===RL.m);
   });
-  const c=db.config,com=marca.mirra*c.comMirra/100+marca.maison*c.comMaison/100+marca.outra*(c.comOutras??15)/100;
+  const com=comissaoTot(marca);
   let receb=0;db.vendas.forEach(v=>{const tx=taxa(v);recebimentos(v).forEach(r=>{if(r.data>=RL.de&&r.data<=RL.ate)receb+=r.valor*tx;});});
   return{vs,tot,marca,pag,mod,prods:Object.values(prods).sort((a,b)=>b.v-a.v),com,receb};
 }
-const ROT_MARCAS=[['','Todas'],['mirra','Mirra'],['maison','Maison'],['outra','Outras']];
+const ROT_MARCAS=[['','Todas'],['mirra','Mirra'],['maison','Maison'],['olya','OLYA'],['outra','Outras']];
 VIEWS.relatorio=()=>{const r=dadosRel();return`
   <div class="card noprint">
     <div class="row between"><h2 style="margin:0">Relatório de vendas</h2><button class="btn sm sec" onclick="go('vendas')">Voltar</button></div>
@@ -752,6 +759,7 @@ VIEWS.relatorio=()=>{const r=dadosRel();return`
       <div><span class="muted small">Pedidos</span><div style="font-size:22px;font-weight:700">${r.vs.length}</div></div>
       <div><span class="muted small">Mirra</span><div><b>${brl(r.marca.mirra)}</b></div></div>
       <div><span class="muted small">Maison Visage</span><div><b>${brl(r.marca.maison)}</b></div></div>
+      ${r.marca.olya?`<div><span class="muted small">OLYA</span><div><b>${brl(r.marca.olya)}</b></div></div>`:''}
       ${r.marca.outra?`<div><span class="muted small">Outras marcas</span><div><b>${brl(r.marca.outra)}</b></div></div>`:''}
       <div><span class="muted small">Ticket médio</span><div><b>${brl(r.vs.length?r.tot/r.vs.length:0)}</b></div></div>
       <div><span class="muted small">Comissão sobre as vendas</span><div><b>${brl(r.com)}</b></div></div>
@@ -769,7 +777,7 @@ VIEWS.relatorio=()=>{const r=dadosRel();return`
     ${r.vs.length?`<table class="rel"><tr><th>Data</th><th>Cliente</th><th>Itens</th><th>Pagamento</th><th class="n">Valor</th></tr>${r.vs.map(v=>{const c=cli(v.clienteId);return`<tr><td>${fmtD(v.data).slice(0,5)}${v.pedido?`<div class="muted small">${esc(v.pedido)}</div>`:''}</td><td>${esc(nomeCli(c))}${c&&c.cidade?`<div class="muted small">${esc(c.cidade)}</div>`:''}</td><td class="small">${v._linhas.map(i=>`${i.q}x ${esc(i.n)}`).join('<br>')}</td><td class="small">${esc(MODS[v.mod]||MODS.direta)}<br>${esc(v.pagto)}${v.parcelas>1?' '+v.parcelas+'x':''}${v.pagto===PRAZO?`<br>recebido ${brl(pagoPrazo(v))}`:''}</td><td class="n">${brl(v._sub)}</td></tr>`}).join('')}</table>`:'<div class="muted">Nenhuma venda no período.</div>'}
   </div>`;};
 function textoRel(){const r=dadosRel();
-  return`*Relatório de vendas · ${db.config.nome}*\nPeríodo: ${fmtD(RL.de)} a ${fmtD(RL.ate)}${RL.m?'\nMarca: '+MARCAS[RL.m]:''}\n\nTotal vendido: ${brl(r.tot)}\nPedidos: ${r.vs.length}\nMirra: ${brl(r.marca.mirra)}\nMaison Visage: ${brl(r.marca.maison)}${r.marca.outra?'\nOutras marcas: '+brl(r.marca.outra):''}\n`+Object.entries(r.mod).map(([k,v])=>`${k}: ${brl(v)}`).join('\n')+`\n\n*Pedidos*\n`+
+  return`*Relatório de vendas · ${db.config.nome}*\nPeríodo: ${fmtD(RL.de)} a ${fmtD(RL.ate)}${RL.m?'\nMarca: '+MARCAS[RL.m]:''}\n\nTotal vendido: ${brl(r.tot)}\nPedidos: ${r.vs.length}\nMirra: ${brl(r.marca.mirra)}\nMaison Visage: ${brl(r.marca.maison)}${r.marca.olya?'\nOLYA: '+brl(r.marca.olya):''}${r.marca.outra?'\nOutras marcas: '+brl(r.marca.outra):''}\n`+Object.entries(r.mod).map(([k,v])=>`${k}: ${brl(v)}`).join('\n')+`\n\n*Pedidos*\n`+
   r.vs.map(v=>`${fmtD(v.data).slice(0,5)}${v.pedido?' · '+v.pedido:''} · ${nomeCli(cli(v.clienteId))} · ${brl(v._sub)} (${MODS[v.mod]||MODS.direta}, ${v.pagto}${v.parcelas>1?' '+v.parcelas+'x':''})\n`+v._linhas.map(i=>`   ${i.q}x ${i.n}`).join('\n')).join('\n');}
 function compartilharRel(){const t=textoRel();if(navigator.share)navigator.share({text:t}).catch(()=>{});else window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');}
 function csvRel(){const r=dadosRel(),q=x=>'"'+String(x??'').replace(/"/g,'""')+'"',num=x=>(Math.round(x*100)/100).toString().replace('.',',');
@@ -792,7 +800,7 @@ function abrirMaps(){
 }
 
 /* ---------- ajustes ---------- */
-function salvarCfg(){Object.assign(db.config,{nome:val('cfNome')||'Jordânia',ajudaCusto:+val('cfAjuda')||0,comMirra:+val('cfMirra')||0,comMaison:+val('cfMaison')||0,comOutras:+val('cfOutras')||0,meta:+val('cfMeta')||0,configurado:true});save();toast('Ajustes salvos');go('inicio');}
+function salvarCfg(){Object.assign(db.config,{nome:val('cfNome')||'Jordânia',ajudaCusto:+val('cfAjuda')||0,comMirra:+val('cfMirra')||0,comMaison:+val('cfMaison')||0,comOlya:+val('cfOlya')||0,comOutras:+val('cfOutras')||0,meta:+val('cfMeta')||0,configurado:true});save();toast('Ajustes salvos');go('inicio');}
 function exportar(){const b=new Blob([JSON.stringify(db,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`jordania-vendas-${hoje()}.json`;a.click();}
 function importar(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.clientes)throw 0;if(!confirm('Substituir os dados deste aparelho pela cópia?'))return;db=Object.assign(structuredClone(DEFAULT),d);save();toast('Cópia restaurada');render();}catch(e){toast('Arquivo inválido');}};r.readAsText(f);}
 function apagarTudo(){if(!confirm('Apagar TODOS os clientes, visitas e vendas deste aparelho?'))return;db=structuredClone(DEFAULT);save();render();}
@@ -803,7 +811,7 @@ function demo(){
   const d=n=>{const x=new Date();x.setDate(x.getDate()-n);x.setMinutes(x.getMinutes()-x.getTimezoneOffset());return x.toISOString().slice(0,10);};
   const ym=mesAtual();const ok=s=>mesDe(s)===ym?s:hoje();
   db.vendas.push({id:uid(),clienteId:ids[0],marca:'mirra',tab:'s',itens:[{pid:'mi-elements-tutano-caviar-1',n:'SH. TUTANO E CAVIAR 1LT',m:'mirra',q:3,p:116.60},{pid:'mi-total-repair-3',n:'MÁSCARA TOTAL REPAIR 1KG',m:'mirra',q:2,p:195.04}],valor:739.88,data:ok(d(2)),pagto:'Pix',parcelas:1},{id:uid(),clienteId:ids[1],marca:'maison',produtos:'Linha anti-idade',valor:1450,data:ok(d(4)),pagto:'Cartão de crédito',parcelas:3},{id:uid(),clienteId:ids[3],marca:'mirra',produtos:'Protetores solares',valor:960,data:ok(d(1)),pagto:'Boleto',parcelas:2,venc1:d(3)});
-  db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});
+  migrar();
   db.visitas.push({id:uid(),clienteId:ids[2],data:d(40),resultado:'Voltar depois',obs:'Pediu catálogo novo'},{id:uid(),clienteId:ids[4],data:d(20),resultado:'Não comprou',obs:''});
   save();toast('Dados de exemplo carregados');go('inicio');
 }
@@ -851,15 +859,15 @@ async function nuvemEnviarAgora(){if(!NV.user)return;
   const{error}=await NV.sb.from('dados').upsert({user_id:NV.user.id,doc:db,atualizado:new Date().toISOString()});
   NV.status=error?'Sem conexão: as alterações sobem quando a internet voltar.':'Dados sincronizados.';}
 async function iniciar(){
-  if(!NV.on){db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();return;}
+  if(!NV.on){migrar();render();return;}
   document.getElementById('app').innerHTML='<div class="empty">Carregando...</div>';
   try{await new Promise((ok,err)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';s.onload=ok;s.onerror=err;document.head.appendChild(s);});}
-  catch(e){NV.on=false;NV.status='';toast('Sem internet: abrindo os dados do aparelho');db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();return;}
+  catch(e){NV.on=false;NV.status='';toast('Sem internet: abrindo os dados do aparelho');migrar();render();return;}
   NV.sb=supabase.createClient(NUVEM.url,NUVEM.chave);
   NV.sb.auth.onAuthStateChange(async(ev,sess)=>{
     if(ev==='PASSWORD_RECOVERY'){const n=prompt('Digite a nova senha (mínimo 6 caracteres):');if(n){const{error}=await NV.sb.auth.updateUser({password:n});toast(error?'Não foi possível trocar a senha':'Senha alterada');}}
     const u=sess?sess.user:null;
-    if(u&&(!NV.user||NV.user.id!==u.id)){NV.user=u;NV.email=u.email;await nuvemBaixar();db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);});render();}
+    if(u&&(!NV.user||NV.user.id!==u.id)){NV.user=u;NV.email=u.email;await nuvemBaixar();migrar();render();}
     else if(!u){NV.user=null;telaLogin();}
   });
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&NV.user)nuvemBaixar().then(()=>{if(!document.querySelector('.modal'))render();});});
