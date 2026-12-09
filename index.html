@@ -838,7 +838,8 @@ async function entrar(e){e.preventDefault();const b=document.getElementById('lgB
   if(error){telaLogin(/invalid/i.test(error.message)?'E-mail ou senha incorretos.':'Não foi possível entrar. Verifique a internet.');}}
 async function esqueci(){const em=document.getElementById('lgEmail').value.trim();if(!em){toast('Digite seu e-mail primeiro');return;}
   await NV.sb.auth.resetPasswordForEmail(em,{redirectTo:location.href.split('#')[0]});toast('Enviamos um link para seu e-mail');}
-async function sair(){if(!confirm('Sair da conta neste aparelho?'))return;clearTimeout(NV.t);await nuvemEnviarAgora();await NV.sb.auth.signOut();localStorage.removeItem(KEY);localStorage.removeItem(BKEY);db=load();}
+async function sair(){if(!confirm('Sair da conta neste aparelho?'))return;clearTimeout(NV.t);await nuvemEnviarAgora();
+  if(db._sujo&&!confirm('Atenção: há alterações que NÃO foram salvas na nuvem ('+NV.status+'). Se sair agora, elas serão perdidas neste aparelho. Sair mesmo assim?'))return;await NV.sb.auth.signOut();localStorage.removeItem(KEY);localStorage.removeItem(BKEY);db=load();}
 /* ---------- sincronização com a nuvem ----------
    Cada aparelho guarda a "base": a última versão que ele viu na nuvem.
    Ao sincronizar, junta as mudanças dos dois lados item por item (3 vias):
@@ -889,14 +890,24 @@ function sincronizar(){if(!NV.user)return Promise.resolve(false);
         else q=NV.sb.from('dados').insert({user_id:NV.user.id,doc:novo,atualizado:ver}).select('atualizado');
         const res=await q;
         if(res.error){if(!data&&res.error.code==='23505')continue;throw res.error;}
-        if(!res.data||!res.data.length)continue;                                                  // outro aparelho gravou antes: tenta de novo
+        if(!res.data||!res.data.length){                                                          // nada gravado: outro aparelho gravou antes, ou a nuvem recusou
+          const chk=await NV.sb.from('dados').select('atualizado').eq('user_id',NV.user.id).maybeSingle();
+          if(!chk.error&&chk.data&&chk.data.atualizado===data.atualizado)throw{message:'a nuvem recusou a gravação (falta a permissão de alterar na tabela dados do Supabase)'};
+          continue;}
         const cur=limpo(db);cur._atualizado=ver;
         if(jeq(cur,novo)){db._sujo=false;db._atualizado=ver;}
         gravarBase(res.data[0].atualizado,novo);localStorage.setItem(KEY,JSON.stringify(db));break;}}
-      NV.status='Dados sincronizados.';NV.ultima=Date.now();}
-    catch(e){NV.status='Sem conexão: as alterações sobem quando a internet voltar.';}
+      if(db._sujo&&!SYNC_DE_NOVO)throw{message:'não foi possível gravar depois de várias tentativas'};
+      NV.status='Dados sincronizados.';NV.ultima=Date.now();avisoNuvem('');}
+    catch(e){const msg=(e&&(e.message||e.code))||'sem conexão';
+      NV.status=/fetch|network|Failed/i.test(msg)?'Sem conexão: as alterações sobem quando a internet voltar.':'⚠️ Não salvou na nuvem: '+msg;
+      avisoNuvem(/fetch|network|Failed/i.test(msg)?'':NV.status);}
     return mudou;})();
   return SYNC.finally(()=>{SYNC=null;if(SYNC_DE_NOVO){SYNC_DE_NOVO=false;nuvemEnviar();}});}
+function avisoNuvem(t){let e=document.getElementById('nvAviso');
+  if(!t){if(e)e.remove();return;}
+  if(!e){e=document.createElement('div');e.id='nvAviso';e.style.cssText='position:fixed;left:10px;right:10px;top:10px;z-index:99;background:#5a2323;color:#fff;border:1px solid #ef8a8a;border-radius:12px;padding:10px 12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.4)';e.onclick=()=>e.remove();document.body.appendChild(e);}
+  e.textContent=t+' (toque para fechar)';}
 function nuvemEnviar(){if(!NV.user)return;clearTimeout(NV.t);NV.t=setTimeout(()=>sincronizar(),800);}
 async function nuvemEnviarAgora(){clearTimeout(NV.t);await sincronizar();}
 async function nuvemBaixar(){return sincronizar();}
