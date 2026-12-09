@@ -153,7 +153,7 @@ const DEFAULT={
 };
 let db=load();
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){if(d.config&&!d.config.configurado)d.config=Object.assign({},d.config,{ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true});const o=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});return o;}}catch(e){}return structuredClone(DEFAULT);}
-function save(){db._atualizado=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(db));nuvemEnviar();}
+function save(){db._atualizado=new Date().toISOString();db._sujo=true;localStorage.setItem(KEY,JSON.stringify(db));nuvemEnviar();}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
 /* ---------- utilidades ---------- */
@@ -411,7 +411,7 @@ function apagarRecebimento(vid,pid){if(!confirm('Apagar este pagamento?'))return
 
 /* ---------- modais ---------- */
 function modal(html){document.getElementById('modalRoot').innerHTML=`<div class="modal" onclick="if(event.target===this)fechar()"><div class="sheet">${html}</div></div>`;}
-function fechar(){document.getElementById('modalRoot').innerHTML='';}
+function fechar(){document.getElementById('modalRoot').innerHTML='';if(NV.pendRender){NV.pendRender=false;setTimeout(render,0);}}
 const val=id=>document.getElementById(id).value.trim();
 
 function formCliente(id){
@@ -838,26 +838,73 @@ async function entrar(e){e.preventDefault();const b=document.getElementById('lgB
   if(error){telaLogin(/invalid/i.test(error.message)?'E-mail ou senha incorretos.':'Não foi possível entrar. Verifique a internet.');}}
 async function esqueci(){const em=document.getElementById('lgEmail').value.trim();if(!em){toast('Digite seu e-mail primeiro');return;}
   await NV.sb.auth.resetPasswordForEmail(em,{redirectTo:location.href.split('#')[0]});toast('Enviamos um link para seu e-mail');}
-async function sair(){if(!confirm('Sair da conta neste aparelho?'))return;clearTimeout(NV.t);await nuvemEnviarAgora();await NV.sb.auth.signOut();localStorage.removeItem(KEY);db=load();}
-async function nuvemBaixar(){
-  const{data,error}=await NV.sb.from('dados').select('doc,atualizado').eq('user_id',NV.user.id).maybeSingle();
-  if(error){NV.status='Sem conexão: usando os dados do aparelho.';return;}
-  if(!data){await nuvemEnviarAgora();return;}               // primeira vez: sobe o que já está no aparelho
-  const local=db._atualizado||'';
-  if(db._usuario!==NV.user.id&&(db.clientes.length||db.vendas.length)){  // aparelho com dados que nunca subiram: junta com a nuvem
-    const r=data.doc,un=(a,b)=>{const m=new Map((a||[]).map(x=>[x.id,x]));(b||[]).forEach(x=>{if(!m.has(x.id))m.set(x.id,x);});return[...m.values()];};
-    db=Object.assign(structuredClone(DEFAULT),r,{config:Object.assign({},DEFAULT.config,r.config),clientes:un(r.clientes,db.clientes),visitas:un(r.visitas,db.visitas),vendas:un(r.vendas,db.vendas),consig:un(r.consig,db.consig),rotas:Object.assign({},db.rotas,r.rotas)});
-    await nuvemEnviarAgora();
-  }
-  else if(!local||db._usuario!==NV.user.id||(data.doc._atualizado||'')>=local){db=Object.assign(structuredClone(DEFAULT),data.doc,{config:Object.assign({},DEFAULT.config,data.doc.config)});db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));}
-  else await nuvemEnviarAgora();                            // aparelho tem alterações mais novas (feitas offline)
-  NV.status='Dados sincronizados.';
-}
-function nuvemEnviar(){if(!NV.user)return;clearTimeout(NV.t);NV.t=setTimeout(nuvemEnviarAgora,800);}
-async function nuvemEnviarAgora(){if(!NV.user)return;
-  db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));
-  const{error}=await NV.sb.from('dados').upsert({user_id:NV.user.id,doc:db,atualizado:new Date().toISOString()});
-  NV.status=error?'Sem conexão: as alterações sobem quando a internet voltar.':'Dados sincronizados.';}
+async function sair(){if(!confirm('Sair da conta neste aparelho?'))return;clearTimeout(NV.t);await nuvemEnviarAgora();await NV.sb.auth.signOut();localStorage.removeItem(KEY);localStorage.removeItem(BKEY);db=load();}
+/* ---------- sincronização com a nuvem ----------
+   Cada aparelho guarda a "base": a última versão que ele viu na nuvem.
+   Ao sincronizar, junta as mudanças dos dois lados item por item (3 vias):
+   o que mudou só aqui fica daqui, o que mudou só lá vem de lá.
+   O envio só grava se a nuvem ainda estiver na versão base; se outro aparelho
+   gravou no meio, baixa de novo, junta e tenta outra vez. */
+const BKEY=KEY+'-base';
+function lerBase(){try{const b=JSON.parse(localStorage.getItem(BKEY));return b&&b.user===(NV.user&&NV.user.id)?b:null;}catch(e){return null;}}
+function gravarBase(ver,doc){localStorage.setItem(BKEY,JSON.stringify({user:NV.user.id,ver,doc}));}
+const SYNC_ARR=['clientes','visitas','vendas','consig'];
+const ord=x=>Array.isArray(x)?x.map(ord):x&&typeof x==='object'?Object.keys(x).sort().reduce((o,k)=>(o[k]=ord(x[k]),o),{}):x;
+const jeq=(a,b)=>JSON.stringify(ord(a))===JSON.stringify(ord(b));
+function merge3(base,loc,rem){
+  const pick=(b,l,r)=>jeq(l,b)?r:(jeq(r,b)?l:l);   // se os dois mudaram, vale o deste aparelho
+  const out=Object.assign({},rem);
+  for(const k of SYNC_ARR){
+    const mb=new Map((base[k]||[]).map(x=>[x.id,x])),ml=new Map((loc[k]||[]).map(x=>[x.id,x])),mr=new Map((rem[k]||[]).map(x=>[x.id,x]));
+    const ids=[...new Set([...mr.keys(),...ml.keys()])],res=[];
+    for(const id of ids){const v=pick(mb.get(id),ml.get(id),mr.get(id));if(v)res.push(v);}
+    out[k]=res;}
+  for(const k of ['config','rotas']){const b=base[k]||{},l=loc[k]||{},r=rem[k]||{},o={};
+    for(const kk of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){const v=pick(b[kk],l[kk],r[kk]);if(v!==undefined)o[kk]=v;}
+    out[k]=o;}
+  return out;}
+function unirTudo(r,l){const un=(a,b)=>{const m=new Map((a||[]).map(x=>[x.id,x]));(b||[]).forEach(x=>{if(!m.has(x.id))m.set(x.id,x);});return[...m.values()];};
+  return Object.assign({},r,{clientes:un(r.clientes,l.clientes),visitas:un(r.visitas,l.visitas),vendas:un(r.vendas,l.vendas),consig:un(r.consig,l.consig),rotas:Object.assign({},l.rotas,r.rotas)});}
+function aplicarDoc(d){db=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});db._usuario=NV.user.id;localStorage.setItem(KEY,JSON.stringify(db));}
+function limpo(d){const c=structuredClone(d);delete c._sujo;delete c._usuario;return c;}
+let SYNC=null,SYNC_DE_NOVO=false;
+function sincronizar(){if(!NV.user)return Promise.resolve(false);
+  if(SYNC){SYNC_DE_NOVO=true;return SYNC;}
+  SYNC=(async()=>{let mudou=false;
+    try{for(let tent=0;tent<4;tent++){
+      const{data,error}=await NV.sb.from('dados').select('doc,atualizado').eq('user_id',NV.user.id).maybeSingle();
+      if(error)throw error;
+      const base=lerBase();let novo=null;
+      if(!data){novo=limpo(db);}
+      else if(base&&data.atualizado===base.ver){if(db._sujo)novo=limpo(db);else break;}         // nuvem igual à base
+      else{                                                                                      // nuvem mudou
+        let r=data.doc;
+        if(base)r=db._sujo?merge3(base.doc,limpo(db),r):r;
+        else if(db._usuario!==NV.user.id){if(db.clientes.length||db.vendas.length)r=unirTudo(r,limpo(db));}   // aparelho com dados que nunca subiram
+        else if(db._sujo&&(db._atualizado||'')>(r._atualizado||''))r=merge3({},limpo(db),r);     // versão antiga do app, sem base
+        if(jeq(r,data.doc)){aplicarDoc(r);gravarBase(data.atualizado,r);mudou=true;break;}
+        novo=r;aplicarDoc(r);db._sujo=true;mudou=true;}
+      if(novo){const ver=new Date().toISOString();novo._atualizado=ver;
+        let q;if(data)q=NV.sb.from('dados').update({doc:novo,atualizado:ver}).eq('user_id',NV.user.id).eq('atualizado',data.atualizado).select('atualizado');
+        else q=NV.sb.from('dados').insert({user_id:NV.user.id,doc:novo,atualizado:ver}).select('atualizado');
+        const res=await q;
+        if(res.error){if(!data&&res.error.code==='23505')continue;throw res.error;}
+        if(!res.data||!res.data.length)continue;                                                  // outro aparelho gravou antes: tenta de novo
+        const cur=limpo(db);cur._atualizado=ver;
+        if(jeq(cur,novo)){db._sujo=false;db._atualizado=ver;}
+        gravarBase(res.data[0].atualizado,novo);localStorage.setItem(KEY,JSON.stringify(db));break;}}
+      NV.status='Dados sincronizados.';NV.ultima=Date.now();}
+    catch(e){NV.status='Sem conexão: as alterações sobem quando a internet voltar.';}
+    return mudou;})();
+  return SYNC.finally(()=>{SYNC=null;if(SYNC_DE_NOVO){SYNC_DE_NOVO=false;nuvemEnviar();}});}
+function nuvemEnviar(){if(!NV.user)return;clearTimeout(NV.t);NV.t=setTimeout(()=>sincronizar(),800);}
+async function nuvemEnviarAgora(){clearTimeout(NV.t);await sincronizar();}
+async function nuvemBaixar(){return sincronizar();}
+function telaAberta(){return!!document.querySelector('.modal')||document.activeElement&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);}
+async function verificarNuvem(){if(!NV.user||document.visibilityState!=='visible'||SYNC)return;
+  const base=lerBase();
+  if(base&&!db._sujo){const{data,error}=await NV.sb.from('dados').select('atualizado').eq('user_id',NV.user.id).maybeSingle();if(error||!data||data.atualizado===base.ver)return;}
+  const mudou=await sincronizar();if(mudou){migrar();if(!telaAberta())render();else NV.pendRender=true;}}
 async function iniciar(){
   if(!NV.on){migrar();render();return;}
   document.getElementById('app').innerHTML='<div class="empty">Carregando...</div>';
@@ -870,7 +917,9 @@ async function iniciar(){
     if(u&&(!NV.user||NV.user.id!==u.id)){NV.user=u;NV.email=u.email;await nuvemBaixar();migrar();render();}
     else if(!u){NV.user=null;telaLogin();}
   });
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&NV.user)nuvemBaixar().then(()=>{if(!document.querySelector('.modal'))render();});});
+  document.addEventListener('visibilitychange',verificarNuvem);
+  window.addEventListener('focus',verificarNuvem);window.addEventListener('online',()=>{if(NV.user)sincronizar().then(m=>{if(m&&!telaAberta())render();});});
+  setInterval(verificarNuvem,15000);
 }
 iniciar();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
