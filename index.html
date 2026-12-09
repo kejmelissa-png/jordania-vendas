@@ -148,11 +148,11 @@ const CIDADES=['Ipatinga','Coronel Fabriciano','Timóteo','Santana do Paraíso',
 const FRASES=['Cada visita é uma semente. Hoje é dia de colher!','Seu esforço de hoje é o salário do mês que vem.','Cliente bem atendido volta. Bora!','Pequenos pedidos somam grandes conquistas.','Você já está mais perto da meta do que ontem.'];
 
 const DEFAULT={
-  config:{nome:'Jordânia',ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,metaSemana:15000,configurado:true,comOutras:15,comOlya:15},
+  config:{nome:'Jordânia',ajudaCusto:1800,comMirra:15,comMaison:15,meta:60000,metaSemana:15000,configurado:true,comOutras:15,comOlya:15},
   clientes:[],visitas:[],vendas:[],rotas:{},consig:[]
 };
 let db=load();
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){if(d.config&&!d.config.configurado)d.config=Object.assign({},d.config,{ajudaCusto:1800,comMirra:15,comMaison:15,meta:80000,configurado:true});const o=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});return o;}}catch(e){}return structuredClone(DEFAULT);}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){if(d.config&&!d.config.configurado)d.config=Object.assign({},d.config,{ajudaCusto:1800,comMirra:15,comMaison:15,meta:60000,configurado:true});const o=Object.assign(structuredClone(DEFAULT),d,{config:Object.assign({},DEFAULT.config,d.config)});return o;}}catch(e){}return structuredClone(DEFAULT);}
 function save(){db._atualizado=new Date().toISOString();db._sujo=true;localStorage.setItem(KEY,JSON.stringify(db));nuvemEnviar();}
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 
