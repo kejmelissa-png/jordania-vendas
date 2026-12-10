@@ -145,7 +145,7 @@ const MODS={direta:'Venda direta',crediario:'Crediário',consignado:'Consignado'
 const PRAZO='A prazo';
 const SEMANAL='Semanal';
 const PAGTOS=['Dinheiro','Pix','Link de pagamento','Boleto','Cartão de débito','Cartão de crédito',SEMANAL,'A prazo'];
-const rotuloPag=f=>f===PRAZO?'A prazo (pagar depois)':f===SEMANAL?'Semanal (dia fixo)':f;
+const rotuloPag=f=>f===PRAZO?'Crediário / a prazo':f===SEMANAL?'Semanal (dia fixo)':f;
 const MARCA_MANUAL=['Boleto',SEMANAL]; // parcelas que a Jordânia marca como recebidas
 function addDias(ymd,n){const x=new Date(ymd+'T12:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);}
 const DIASEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
@@ -194,8 +194,8 @@ function partesDe(v){return v.partes&&v.partes.length?v.partes:[{forma:v.pagto,v
 const temPrazo=v=>partesDe(v).some(p=>p.forma===PRAZO);
 const valorPrazo=v=>r2(partesDe(v).filter(p=>p.forma===PRAZO).reduce((s,p)=>s+(+p.valor||0),0));
 const ehParcelado=f=>!AVISTA.includes(f)&&f!==PRAZO;
-function pagtoTxt(v){if(v.partes&&v.partes.length)return v.partes.map(p=>`${p.forma} ${brl(p.valor)}${ehParcelado(p.forma)&&p.parcelas>1?' '+p.parcelas+'x':''}`).join(' + ');
-  return`${v.pagto}${v.parcelas>1?' '+v.parcelas+'x':''}`;}
+function pagtoTxt(v){if(v.partes&&v.partes.length)return v.partes.map(p=>`${p.forma===PRAZO?'Crediário':p.forma} ${brl(p.valor)}${(ehParcelado(p.forma)||p.forma===PRAZO)&&p.parcelas>1?' '+p.parcelas+'x':''}`).join(' + ');
+  return`${v.pagto===PRAZO?'Crediário':v.pagto}${v.parcelas>1?' '+v.parcelas+'x':''}`;}
 function gerarParcelas(v,antigas){const out=[];
   partesDe(v).forEach((pt,k)=>{const f=pt.forma;if(f===PRAZO)return;
     if(AVISTA.includes(f)){out.push({venc:v.data,valor:r2(+pt.valor||0),pago:true,dataPago:v.data,pt:k,forma:f});return;}
@@ -215,9 +215,15 @@ const faltaPrazo=v=>temPrazo(v)?r2(valorPrazo(v)-pagoPrazo(v)):0;
 function recebimentos(v){
   const a=(v.pp||[]).map(p=>({data:recebidaEm(v,p),valor:p.valor})).filter(x=>x.data);
   return temPrazo(v)?a.concat((v.pagtos||[]).map(p=>({data:p.data,valor:+p.valor||0}))):a;}
+/* Crediário: a parte a prazo pode ser dividida em parcelas mensais (só para lembrar os vencimentos).
+   O que ela registra como recebido vai abatendo as parcelas na ordem; a comissão é sobre o que entrou. */
+function cronoPrazo(v){const out=[];
+  partesDe(v).filter(p=>p.forma===PRAZO).forEach(pt=>{const n=Math.max(1,+pt.parcelas||1),tot=Math.round((+pt.valor||0)*100),base=Math.floor(tot/n),v1=pt.venc||v.prazo||addMeses(v.data,1);
+    for(let i=0;i<n;i++)out.push({venc:addMeses(v1,i),valor:(i===n-1?tot-base*(n-1):base)/100,n:i+1,de:n});});
+  let pago=pagoPrazo(v);return out.map(p=>{const ab=Math.min(pago,p.valor);pago=r2(pago-ab);return Object.assign(p,{falta:r2(p.valor-ab)});});}
 function pendencias(v){
-  const a=(v.pp||[]).filter(p=>!recebidaEm(v,p)).map(p=>({venc:p.venc,valor:p.valor})),r=faltaPrazo(v);
-  if(r>0.004)a.push({venc:(partesDe(v).find(p=>p.forma===PRAZO)||{}).venc||v.prazo||v.data,valor:r});return a;}
+  const a=(v.pp||[]).filter(p=>!recebidaEm(v,p)).map(p=>({venc:p.venc,valor:p.valor}));
+  if(faltaPrazo(v)>0.004)cronoPrazo(v).filter(p=>p.falta>0.004).forEach(p=>a.push({venc:p.venc,valor:p.falta,prazo:p}));return a;}
 function totaisMarca(v){const t=zeroMarcas();
   if(temItens(v)){const s=somaItens(v.itens),f=s?(+v.valor||0)/s:1;v.itens.forEach(i=>{t[MARCAS[i.m]?i.m:'mirra']+=(+i.q||0)*(+i.p||0)*f;});}
   else t[MARCAS[v.marca]?v.marca:'mirra']+=+v.valor||0;return t;}
@@ -420,7 +426,7 @@ VIEWS.ajustes=()=>{const c=db.config;return `
   <div class="card"><button class="btn sec" onclick="demo()">Carregar dados de exemplo</button> <button class="btn danger" onclick="apagarTudo()">Apagar tudo</button></div>`;};
 
 function statusPag(v){
-  if(v.pagto===PRAZO){const pg=pagoPrazo(v);return pg>=(+v.valor||0)-0.004?'<span style="color:var(--ok)">pago</span>':`recebido ${brl(pg)}${v.prazo?' · vence '+fmtD(v.prazo).slice(0,5):''}`;}
+  if(v.pagto===PRAZO){const pg=pagoPrazo(v);return pg>=(+v.valor||0)-0.004?'<span style="color:var(--ok)">pago</span>':(()=>{const px=cronoPrazo(v).find(p=>p.falta>0.004);return`recebido ${brl(pg)}${px?' · '+(px.de>1?px.n+'ª parcela ':'')+'vence '+fmtD(px.venc).slice(0,5):''}`;})();}
   const pend=pendencias(v);if(!pend.length)return'<span style="color:var(--ok)">pago</span>';
   if(v.partes&&v.partes.length)return`falta ${brl(pend.reduce((s,p)=>s+p.valor,0))}`;
   const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return`${k}/${n} parcelas pagas`;}
@@ -429,18 +435,18 @@ function contasHtml(){
   db.vendas.forEach(v=>{
     MARCA_MANUAL.forEach(fm=>{const bol=(v.pp||[]).map((p,i)=>({p,i})).filter(x=>(x.p.forma||v.pagto)===fm),lim=addDias(hoje(),7);
       bol.forEach(({p,i},j)=>{if(!p.pago&&(fm!==SEMANAL||p.venc<=lim))pend.push({v,venc:p.venc,valor:p.valor,txt:`${fm===SEMANAL?'Semanal':'Boleto'} ${j+1}/${bol.length}`,btn:`<button class="btn sm" onclick="marcarPago('${v.id}',${i})">${fm===SEMANAL?'Recebido':'Pago'}</button>`});});});
-    const r=faltaPrazo(v);if(r>0.004)pend.push({v,venc:pendencias(v).slice(-1)[0].venc,valor:r,txt:`${v.mod&&v.mod!=='direta'?MODS[v.mod]:'A prazo'} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
+    const r=faltaPrazo(v),px=r>0.004&&cronoPrazo(v).find(p=>p.falta>0.004);if(px)pend.push({v,venc:px.venc,valor:px.falta,txt:`Crediário${px.de>1?` ${px.n}/${px.de}`:''} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
   });
   if(!pend.length)return'';
   pend.sort((a,b)=>a.venc.localeCompare(b.venc));
   const tot=pend.reduce((s,x)=>s+x.valor,0);
   return`<div class="card"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2><div class="muted small" style="margin-top:-8px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,20).map(x=>{const venc=x.venc<hoje(),hj=x.venc===hoje();return`<div class="item"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div></div><div class="row"><span class="pill ${venc?'bad':hj?'warn':''}">${venc?'Venceu ':'Vence '}${fmtD(x.venc).slice(0,5)}</span>${x.btn}</div></div>`}).join('')}</div>${pend.length>20?`<div class="muted small">e mais ${pend.length-20}...</div>`:''}</div>`;
 }
-function receber(vid){const v=db.vendas.find(x=>x.id===vid),falta=faltaPrazo(v);
+function receber(vid){const v=db.vendas.find(x=>x.id===vid),px=cronoPrazo(v).find(p=>p.falta>0.004),falta=faltaPrazo(v),sug=px?px.falta:falta;
   const root=document.getElementById('pickRoot');root.innerHTML=`<div class="modal" onclick="if(event.target===this)this.remove()"><div class="sheet">
   <h2>Receber pagamento</h2><div class="muted">${esc(nomeCli(cli(v.clienteId)))} · ${MODS[v.mod]||'A prazo'} de ${fmtD(v.data)}</div>
   <div class="muted small" style="margin-top:6px">${v.partes&&v.partes.length?'Parte a prazo':'Total'} ${brl(valorPrazo(v))} · já recebido ${brl(pagoPrazo(v))} · falta <b>${brl(falta)}</b></div>
-  <div class="grid2"><div><label>Valor recebido (R$)</label><input id="rcVal" type="number" step="0.01" inputmode="decimal" value="${falta}"></div><div><label>Data</label><input id="rcData" type="date" value="${hoje()}"></div></div>
+  <div class="grid2"><div><label>Valor recebido (R$)</label><input id="rcVal" type="number" step="0.01" inputmode="decimal" value="${sug}"></div><div><label>Data</label><input id="rcData" type="date" value="${hoje()}"></div></div>
   <label>Forma</label><select id="rcForma">${['Dinheiro','Pix','Cartão de débito','Cartão de crédito','Boleto','Transferência'].map(x=>`<option>${x}</option>`).join('')}</select>
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="document.getElementById('pickRoot').innerHTML=''">Cancelar</button><button class="btn" style="flex:1" onclick="salvarRecebimento('${vid}')">Registrar</button></div></div></div>`;}
 function salvarRecebimento(vid){const v=db.vendas.find(x=>x.id===vid),valor=parseFloat(document.getElementById('rcVal').value);
@@ -545,7 +551,7 @@ function formVenda(id,cid,fromVisit,pre){
   <div id="pagUma">
   <div class="chips" id="sPag">${PAGTOS.map(p=>`<button class="chip ${p===(v.partes&&v.partes.length?v.partes[0].forma:v.pagto)?'on':''}" data-f="${p}" onclick="selChip(this);togParc()">${rotuloPag(p)}</button>`).join('')}</div>
   <div id="parcBox" class="grid2"><div><label>Parcelas</label><select id="sParc" onchange="togParc()">${Array.from({length:v.pagto===SEMANAL?52:12},(_,i)=>`<option value="${i+1}" ${i+1==v.parcelas?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label id="lbVenc">1º vencimento</label><input id="sVenc" onchange="togParc()" type="date" value="${v.venc1||(v.pp&&v.pp[0]&&!AVISTA.includes(v.pagto)?v.pp[0].venc:addMeses(v.data,1))}"></div></div>
-  <div id="prazoBox"><label>Prazo para pagar</label><input id="sPrazo" type="date" value="${v.prazo||addMeses(v.data,1)}">
+  <div id="prazoBox"><div class="grid2"><div><label>Parcelas</label><select id="sPrazoParc">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1==(v.pagto===PRAZO?v.parcelas||1:1)?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>Prazo / 1º vencimento</label><input id="sPrazo" type="date" value="${v.prazo||addMeses(v.data,1)}"></div></div>
     <div class="muted small" style="margin-top:6px">O salão pode pagar tudo de uma vez ou em partes. Você registra cada pagamento em Vendas → Contas a receber.</div>
   </div></div>
     ${id&&temPrazo(v)?`<label>Pagamentos recebidos${v.partes&&v.partes.length?' (parte a prazo)':''}</label><div class="card" style="padding:4px 12px;margin:0">${(v.pagtos||[]).map(p=>`<div class="item"><div class="small">${fmtD(p.data)} · ${esc(p.forma||'')}</div><div class="row"><b>${brl(p.valor)}</b><button class="btn sm sec" onclick="apagarRecebimento('${id}','${p.id}')">✕</button></div></div>`).join('')||'<div class="muted small" style="padding:8px 0">Nenhum ainda.</div>'}</div>
@@ -585,11 +591,11 @@ function prevCom(){const e=document.getElementById('sCom');if(!e||!VF)return;e.t
 /* ---- pagamento dividido em várias formas ---- */
 const numBR=x=>r2(parseFloat(String(x??'').replace(',','.'))||0);
 function dividirPag(){const f=document.querySelector('#sPag .on').dataset.f;
-  VF.partes=[{forma:f,valor:'',parcelas:ehParcelado(f)?+val('sParc')||1:1,venc:f===PRAZO?val('sPrazo'):ehParcelado(f)?val('sVenc'):''},{forma:'Pix',valor:'',parcelas:1,venc:''}];renderPartes();}
+  VF.partes=[{forma:f,valor:'',parcelas:ehParcelado(f)?+val('sParc')||1:f===PRAZO?+val('sPrazoParc')||1:1,venc:f===PRAZO?val('sPrazo'):ehParcelado(f)?val('sVenc'):''},{forma:'Pix',valor:'',parcelas:1,venc:''}];renderPartes();}
 function umaForma(){const p=(VF.partes||[]).find(x=>numBR(x.valor)>0)||VF.partes[0];VF.partes=null;
   if(p){document.querySelectorAll('#sPag .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===p.forma));
     if(ehParcelado(p.forma)){document.getElementById('sParc').value=p.parcelas||1;if(p.venc)document.getElementById('sVenc').value=p.venc;}
-    if(p.forma===PRAZO&&p.venc)document.getElementById('sPrazo').value=p.venc;}
+    if(p.forma===PRAZO){if(p.venc)document.getElementById('sPrazo').value=p.venc;document.getElementById('sPrazoParc').value=p.parcelas||1;}}
   renderPartes();togParc();}
 function addParte(){const falta=r2(vfTotal()-VF.partes.reduce((s,p)=>s+numBR(p.valor),0));VF.partes.push({forma:'Pix',valor:falta>0?falta:'',parcelas:1,venc:''});renderPartes();}
 function setParte(k,campo,x){VF.partes[k][campo]=x;if(campo==='forma'){renderPartes();}else{somaPartes();prevCom();}}
@@ -603,7 +609,7 @@ function renderPartes(){const box=document.getElementById('sPartes'),uma=documen
       <input type="number" step="0.01" inputmode="decimal" placeholder="R$" style="width:120px" value="${p.valor}" oninput="setParte(${k},'valor',this.value)" onchange="completaParte()">
       ${VF.partes.length>1?`<button class="btn sm sec" onclick="VF.partes.splice(${k},1);renderPartes()">✕</button>`:''}</div>
     ${ehParcelado(p.forma)?`<div class="grid2"><div><label>Parcelas</label><select onchange="setParte(${k},'parcelas',+this.value);renderPartes()">${Array.from({length:p.forma===SEMANAL?52:12},(_,i)=>`<option value="${i+1}" ${i+1==p.parcelas?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>${p.forma===SEMANAL?'1º pagamento (define o dia)':'1º vencimento'}</label><input type="date" value="${p.venc||venc1Pad(p.forma,d0)}" onchange="setParte(${k},'venc',this.value);renderPartes()"></div></div>${p.forma===SEMANAL&&numBR(p.valor)>0?`<div class="muted small" style="margin-top:6px">${resumoSemanal(p.parcelas,numBR(p.valor),p.venc||venc1Pad(p.forma,d0))}</div>`:''}`
-      :p.forma===PRAZO?`<label>Prazo para pagar</label><input type="date" value="${p.venc||addMeses(d0,1)}" onchange="setParte(${k},'venc',this.value)">`:''}
+      :p.forma===PRAZO?`<div class="grid2"><div><label>Parcelas</label><select onchange="setParte(${k},'parcelas',+this.value);renderPartes()">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1==(p.parcelas||1)?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>${(p.parcelas||1)>1?'1º vencimento':'Prazo para pagar'}</label><input type="date" value="${p.venc||addMeses(d0,1)}" onchange="setParte(${k},'venc',this.value);renderPartes()"></div></div>${(p.parcelas||1)>1&&numBR(p.valor)>0?`<div class="muted small" style="margin-top:6px">${p.parcelas}x de ${brl(numBR(p.valor)/p.parcelas)}, todo dia ${(p.venc||addMeses(d0,1)).slice(8)} a partir de ${fmtD(p.venc||addMeses(d0,1))}. Você registra cada pagamento em Contas a receber.</div>`:''}`:''}
   </div>`).join('')+`<div class="row between"><button class="btn sm sec" onclick="addParte()">+ Outra forma</button><div id="sSoma" class="small" style="text-align:right"></div></div>`;
   somaPartes();
   const o=document.getElementById('sComObs');if(o)o.textContent='Cada parte entra na comissão conforme a forma dela: à vista no dia, cartão por parcela, boleto e semanal quando você marcar recebido, a prazo quando pagar.';}
@@ -623,8 +629,8 @@ function salvarVenda(){
   const d={clienteId:val('sCli'),tab:VF.tab,mod:VF.mod,pedido:val('sPed'),itens:structuredClone(VF.itens).map(({max,...i})=>i),desconto:VF.itens.length?(+VF.desconto||0):0,
     marca:VF.itens.length?Object.keys(tm).sort((a,b)=>tm[b]-tm[a])[0]:VF.marca,
     produtos:VF.itens.length?'':val('sProd'),obs:VF.itens.length?val('sProd'):'',valor:r2(vfTotal()),data:val('sData')||hoje(),pagto:pag,
-    parcelas:AVISTA.includes(pag)||pag===PRAZO?1:+val('sParc'),venc1:AVISTA.includes(pag)||pag===PRAZO?null:(val('sVenc')||null),prazo:pag===PRAZO?(val('sPrazo')||null):null};
-  if(VF.partes){const dv=d.data,ps=VF.partes.map(p=>({forma:p.forma,valor:numBR(p.valor),parcelas:ehParcelado(p.forma)?Math.max(1,+p.parcelas||1):1,venc:ehParcelado(p.forma)?(p.venc||venc1Pad(p.forma,dv)):p.forma===PRAZO?(p.venc||addMeses(dv,1)):null})).filter(p=>p.valor>0);
+    parcelas:AVISTA.includes(pag)?1:pag===PRAZO?+val('sPrazoParc')||1:+val('sParc'),venc1:AVISTA.includes(pag)||pag===PRAZO?null:(val('sVenc')||null),prazo:pag===PRAZO?(val('sPrazo')||null):null};
+  if(VF.partes){const dv=d.data,ps=VF.partes.map(p=>({forma:p.forma,valor:numBR(p.valor),parcelas:ehParcelado(p.forma)||p.forma===PRAZO?Math.max(1,+p.parcelas||1):1,venc:ehParcelado(p.forma)?(p.venc||venc1Pad(p.forma,dv)):p.forma===PRAZO?(p.venc||addMeses(dv,1)):null})).filter(p=>p.valor>0);
     const soma=r2(ps.reduce((s,p)=>s+p.valor,0)),dif=r2(d.valor-soma);
     if(!ps.length){toast('Informe o valor de cada forma de pagamento');return;}
     if(Math.abs(dif)>=0.005){toast(`A soma das formas (${brl(soma)}) não bate com o total (${brl(d.valor)}): ${dif>0?'falta':'passou'} ${brl(Math.abs(dif))}`);return;}
