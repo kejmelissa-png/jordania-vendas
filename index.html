@@ -335,14 +335,15 @@ VIEWS.inicio=()=>{
 let filtroCli='';
 VIEWS.clientes=()=>{
   const q=filtroCli.toLowerCase();
-  const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
   return `
   <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
+  ${avisoRepetidos()}
   <div class="card list" id="lstCli">${listaClientes(lst)}</div>
   <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
 };
 function listaClientes(lst){
-  if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
+  if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
   if(!lst.length)return`<div class="empty">Nenhum cliente ainda.<br>Toque em <b>+ Novo cliente</b> para começar.</div>`;
   return lst.map(c=>{const[s,k]=statusVisita(ultimaVisita(c.id));return`<div class="item" onclick="verCliente('${c.id}')" style="cursor:pointer"><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(c.fantasia?c.nome+' · ':'')}${esc(c.bairro||'')}${c.cidade?' · '+esc(c.cidade):''}</div></div><span class="pill ${k}">${s}</span></div>`}).join('');
 }
@@ -365,6 +366,7 @@ VIEWS.rota=()=>{
       <div class="muted small" style="margin-top:8px">Dica: organize por bairro para gastar menos combustível. O Google Maps aceita até 10 paradas por vez.</div>`
     :`<div class="empty">Sua rota de hoje está vazia.<br>Adicione clientes abaixo.</div>`}
   </div>
+  ${avisoRepetidos()}
   <div class="card">
     <h2>Adicionar à rota</h2>
     <div class="muted small" style="margin-top:-8px;margin-bottom:6px">Quem está há mais tempo sem visita aparece primeiro</div>
@@ -498,6 +500,7 @@ function verCliente(id){
   <div class="chips" style="margin:14px 0">
     <button class="chip" onclick="fechar();formVenda(null,'${id}')">🛍️ Nova venda</button>
     <button class="chip" onclick="checkin('${id}')">📍 Registrar visita</button>
+    <button class="chip" onclick="escolherJuntar('${id}')">🔁 Juntar com outro cadastro</button>
     <button class="chip" onclick="consigCliente('${id}')">📦 Consignado${saldoConsig(id).length?' ('+brl(valorSaldo(saldoConsig(id)))+')':''}</button>
     <button class="chip" onclick="addRota('${id}');fechar()">➕ Rota de hoje</button>
     ${enderecoTxt(c)?`<a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoTxt(c))}" style="text-decoration:none">🗺️ Mapa</a>`:''}
@@ -759,6 +762,72 @@ function formConferencia(cid,vendidos){
 function confParaVenda(){const vend=VF.itens.filter(i=>i.q>0);if(!vend.length){toast('Marque os produtos vendidos');return;}
   const cid=VF.cid;fechar();formVenda(null,cid,false,{clienteId:cid,mod:'consignado',pagto:VF.prazo?PRAZO:'Pix',data:VF.data||hoje(),itens:vend.map(({max,...i})=>i),desconto:VF.desconto||0,pedido:VF.pedido||''});}
 
+/* ---------- clientes repetidos ---------- */
+const PAL_GEN=new Set(['SALAO','SALON','STUDIO','ESTUDIO','ESPACO','BELESA','CABELEIREIRA','CABELEIREIRO','CABELEREIRA','DE','DA','DO','DAS','DOS','E','ME','MEI','LTDA','EIRELI','EPP','SA','HAIR','BEAUTI','BEAUTY','STUDIO']);
+function tokensNome(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ')
+  .replace(/PH/g,'F').replace(/Z/g,'S').replace(/Y/g,'I').replace(/W/g,'V').replace(/H/g,'').replace(/(.)\1+/g,'$1')
+  .split(/\s+/).filter(t=>t.length>1&&!PAL_GEN.has(t));}
+function nomesDe(c){return[c.nome,c.fantasia,...(c.outrosNomes||[])].filter(Boolean);}
+function quaseIgual(a,b){if(a===b)return true;if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return false;
+  let i=0,j=0,e=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue;}if(++e>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++;}}return e+(a.length-i)+(b.length-j)<=1;}
+// 0 = nada a ver; >=1 = todas as palavras do nome menor aparecem no maior
+function parecenca(a,b){const A=tokensNome(a),B=tokensNome(b);if(!A.length||!B.length)return 0;
+  const [p,g]=A.length<=B.length?[A,B]:[B,A];const com=p.filter(t=>g.some(u=>quaseIgual(t,u))).length;
+  if(!com||!g.some(u=>quaseIgual(p[0],u)))return 0;return com/p.length+com*0.01;}
+function parecencaCli(c,nome){let m=0;for(const n of nomesDe(c))m=Math.max(m,parecenca(n,nome));return m;}
+function parecidosCom(nomes,exceto){return db.clientes.filter(c=>c.id!==exceto).map(c=>({c,s:Math.max(0,...nomes.map(n=>parecencaCli(c,n)))})).filter(x=>x.s>=1).sort((a,b)=>b.s-a.s).map(x=>x.c);}
+const parDup=(a,b)=>[a,b].sort().join('|');
+function clientesRepetidos(){const nao=new Set(db.config.naoRepetidos||[]),out=[],cs=db.clientes;
+  for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
+    const da=(a.doc||'').replace(/\D/g,''),dbb=(b.doc||'').replace(/\D/g,'');
+    if(da&&dbb&&da!==dbb)continue;                       // CPF/CNPJ diferentes: são pessoas diferentes
+    if(nao.has(parDup(a.id,b.id)))continue;
+    const s=Math.max(0,...nomesDe(a).map(n=>parecencaCli(b,n)))+(da&&da===dbb?2:0);
+    if(s>=1)out.push({a,b,s});}
+  return out.sort((x,y)=>y.s-x.s);}
+function resumoCli(c){const nv=db.vendas.filter(v=>v.clienteId===c.id).length,u=ultimaVisita(c.id);
+  return[c.fantasia?c.nome:'',enderecoTxt(c).replace(/ - MG$/,''),c.doc?'CPF/CNPJ '+c.doc:'',nv?`${nv} venda${nv>1?'s':''}`:'sem vendas',u?'última '+fmtD(u):'nunca visitado'].filter(Boolean).join(' · ');}
+// mantém o cadastro feito à mão (com endereço/nome fantasia) quando houver
+const pesoCad=c=>(c.fantasia?2:0)+(c.rua?2:0)+(c.bairro?1:0)+(c.tel?1:0);
+function avisoRepetidos(){const r=clientesRepetidos();if(!r.length)return'';const x=r[0];
+  return`<div class="banner" style="cursor:pointer" onclick="verRepetidos()">🔁 ${r.length===1?'Este cliente parece estar cadastrado duas vezes':`${r.length} clientes parecem estar cadastrados duas vezes`}: <b>${esc(nomeCli(x.a))}</b> e <b>${esc(nomeCli(x.b))}</b>${r.length>1?'...':''} As vendas de um não contam como visita no outro. <u>Conferir e juntar</u></div>`;}
+function verRepetidos(){const r=clientesRepetidos();
+  if(!r.length){modal(`<h2>Nenhum cliente repetido</h2><button class="btn block" style="margin-top:14px" onclick="fechar();render()">Ok</button>`);return;}
+  modal(`<h2>Clientes repetidos?</h2><div class="muted small" style="margin-bottom:10px">Juntar passa vendas, visitas, consignado e rotas para um cadastro só. Nada é apagado.</div>
+  ${r.map(({a,b})=>{const[k,o]=pesoCad(a)>=pesoCad(b)?[a,b]:[b,a];return`<div class="card" style="background:var(--card)">
+    <div class="t">${esc(nomeCli(k))}</div><div class="muted small">${esc(resumoCli(k))}</div>
+    <div class="t" style="margin-top:8px">${esc(nomeCli(o))}</div><div class="muted small">${esc(resumoCli(o))}</div>
+    <div class="row wrap" style="margin-top:10px;gap:6px">
+      <button class="btn sm" onclick="juntarClientes('${k.id}','${o.id}',verRepetidos)">Juntar em ${esc(nomeCli(k))}</button>
+      <button class="btn sm sec" onclick="juntarClientes('${o.id}','${k.id}',verRepetidos)">Juntar em ${esc(nomeCli(o))}</button>
+      <button class="btn sm sec" onclick="naoRepetido('${a.id}','${b.id}')">São diferentes</button></div></div>`}).join('')}
+  <button class="btn sec block" style="margin-top:10px" onclick="fechar();render()">Fechar</button>`);}
+function naoRepetido(a,b){db.config.naoRepetidos=[...(db.config.naoRepetidos||[]),parDup(a,b)];save();verRepetidos();}
+let DESFAZ_JUNTAR=null;
+function juntarClientes(fica,sai,depois){const k=cli(fica),o=cli(sai);if(!k||!o)return;
+  DESFAZ_JUNTAR={clientes:structuredClone(db.clientes),vendas:structuredClone(db.vendas),visitas:structuredClone(db.visitas),consig:structuredClone(db.consig||[]),rotas:structuredClone(db.rotas)};
+  for(const arr of [db.vendas,db.visitas,db.consig||[]])for(const x of arr)if(x.clienteId===sai)x.clienteId=fica;
+  for(const d of Object.keys(db.rotas)){const r=db.rotas[d];if(!r.some(x=>x.clienteId===sai))continue;
+    const ja=r.find(x=>x.clienteId===fica);
+    if(ja){const i=r.findIndex(x=>x.clienteId===sai);ja.feito=ja.feito||r[i].feito;r.splice(i,1);}else r.forEach(x=>{if(x.clienteId===sai)x.clienteId=fica;});}
+  // nome: o da nota (com código/CPF) vira o nome; o do cadastro à mão vira o nome fantasia
+  const nota=c=>!!(c.codFortunato||c.doc);
+  if(!k.fantasia){if(nota(o)&&!nota(k)){k.fantasia=k.nome;k.nome=o.nome;}else if(nomeCli(o)!==k.nome)k.fantasia=nomeCli(o);}
+  for(const f of ['doc','tel','rua','numero','bairro','cidade','cep','codFortunato','tipo'])if(!k[f]&&o[f])k[f]=o[f];
+  if(o.obs&&o.obs!==k.obs)k.obs=[k.obs,o.obs].filter(Boolean).join(' · ');
+  k.outrosNomes=[...new Set([...(k.outrosNomes||[]),...nomesDe(o)])].filter(n=>n!==k.nome&&n!==k.fantasia);
+  if(o.criado&&(!k.criado||o.criado<k.criado))k.criado=o.criado;
+  db.clientes=db.clientes.filter(c=>c.id!==sai);save();
+  modal(`<h2>Pronto, juntei</h2><div class="muted">Agora é tudo <b>${esc(nomeCli(k))}</b>. ${esc(resumoCli(k))}</div>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="desfazerJuntar()">Desfazer</button><button class="btn" style="flex:1" onclick="${depois?'verRepetidos()':"fechar();render()"}">Ok</button></div>`);}
+function desfazerJuntar(){if(!DESFAZ_JUNTAR)return;Object.assign(db,DESFAZ_JUNTAR);DESFAZ_JUNTAR=null;save();fechar();render();toast('Desfeito');}
+function escolherJuntar(id){const c=cli(id),par=parecidosCom(nomesDe(c),id),par1=new Set(par.map(x=>x.id));
+  const resto=db.clientes.filter(x=>x.id!==id&&!par1.has(x.id)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  const item=x=>`<div class="item" style="cursor:pointer" onclick="juntarClientes('${id}','${x.id}')"><div><div class="t">${esc(nomeCli(x))}</div><div class="muted small">${esc(resumoCli(x))}</div></div><span class="btn sm sec">Juntar</span></div>`;
+  modal(`<h2>Juntar com ${esc(nomeCli(c))}</h2><div class="muted small" style="margin-bottom:10px">Escolha o cadastro repetido. As vendas e visitas dele passam para <b>${esc(nomeCli(c))}</b>.</div>
+  ${par.length?`<div class="muted small">Parecidos</div><div class="list">${par.map(item).join('')}</div><div class="muted small" style="margin-top:12px">Todos</div>`:''}
+  <div class="list">${resto.map(item).join('')}</div><button class="btn sec block" style="margin-top:10px" onclick="verCliente('${id}')">Voltar</button>`);}
+
 /* ---------- importar nota em PDF ---------- */
 let PDFJS=null;
 async function carregarPdfjs(){if(PDFJS)return PDFJS;
@@ -767,7 +836,7 @@ async function carregarPdfjs(){if(PDFJS)return PDFJS;
 function escolherNota(){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=()=>i.files[0]&&lerArquivoNota(i.files[0]);i.click();}
 const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'olya':'mirra';
 function acharCliente(cn){const d=(cn.doc||'').replace(/\D/g,'');
-  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>normN(c.nome)===normN(cn.nome));}
+  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>cn.nome&&nomesDe(c).some(x=>normN(x)===normN(cn.nome)));}
 let NOTA_ATUAL=null;
 async function lerArquivoNota(f){
   if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){toast('Por enquanto só PDF');return;}
@@ -776,7 +845,7 @@ async function lerArquivoNota(f){
     if(!n.itens.length){modal(`<h2>Não consegui ler esta nota</h2><div class="muted">${n.aviso||'Não encontrei produtos no PDF. Ele precisa ser o PDF gerado pelo sistema (com texto), não uma foto.'}</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
     n.itens.forEach(i=>i.m=marcaPorCodigo(i.cod));n.arquivo=f.name;NOTA_ATUAL=n;conferirNota();}
   catch(e){console.error(e);toast('Não consegui abrir o PDF. Verifique a internet.');}}
-function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
+function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:parecidosCom([n.cliente.nome]).slice(0,4),dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
   const nome=(n.arquivo||'').toUpperCase(),sug=/VENDID/.test(nome)?'conferencia':/CONSIG/.test(nome)?'ajuste':/A PRAZO/.test(n.pagtos.map(p=>p.forma).join())?'crediario':'direta';
   const ok=Math.abs(n.somaItens-(n.total||n.somaItens))<0.02;
   modal(`<h2>Confira a nota</h2>
@@ -785,7 +854,8 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedid
   <div class="card" style="background:var(--card)">
     <div class="row between"><b>Pedido ${esc(n.pedido||'?')}</b><span class="muted">${fmtD(n.data)}</span></div>
     <div style="margin-top:6px">${esc(n.cliente.nome||'?')} <span class="muted small">${esc(n.cliente.doc||'')}</span></div>
-    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:'<span style="color:var(--warn)">Cliente novo: será cadastrado com os dados da nota</span>'}</div>
+    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:par.length?'<span style="color:var(--warn)">Não achei este nome exato. É um destes clientes?</span>':'<span style="color:var(--warn)">Cliente novo: será cadastrado com os dados da nota</span>'}</div>
+    ${par.length?`<div class="chips" id="ntCli" style="flex-direction:column;align-items:stretch;margin-top:8px">${par.map((x,i)=>`<button class="chip ${i===0?'on':''}" data-id="${x.id}" onclick="selChip(this)" style="text-align:left">${esc(nomeCli(x))}<span class="muted small"> · ${esc(resumoCli(x))}</span></button>`).join('')}<button class="chip" data-id="" onclick="selChip(this)" style="text-align:left">Não, é um cliente novo</button></div>`:''}
     <div class="muted small" style="margin-top:8px">${n.itens.length} produtos (${n.qtdItens} unidades) · Total ${brl(n.total)}${n.desconto?` · Desconto ${brl(n.desconto)}`:''} · <b>A pagar ${brl(n.apagar??n.total)}</b></div>
     ${n.pagtos.length?`<div class="muted small">Na nota: ${n.pagtos.map(p=>esc(p.forma)+' '+brl(p.valor)).join(', ')}</div>`:''}
   </div>
@@ -794,7 +864,9 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedid
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarNota()">Continuar</button></div>`);}
 function formaNota(s){const t=normN(s);return/PRAZO|CREDIARIO/.test(t)?PRAZO:/PIX/.test(t)?'Pix':/DEB/.test(t)?'Cartão de débito':/CRED|CARTAO/.test(t)?'Cartão de crédito':/BOLETO/.test(t)?'Boleto':/LINK/.test(t)?'Link de pagamento':/DINHEIRO|ESPECIE/.test(t)?'Dinheiro':PRAZO;}
 function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .on').dataset.k;
-  let c=acharCliente(n.cliente);
+  const esc1=document.querySelector('#ntCli .on');
+  let c=esc1?(esc1.dataset.id?cli(esc1.dataset.id):null):acharCliente(n.cliente);
+  if(c&&esc1&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;save();}
   if(!c){c={id:uid(),criado:hoje(),nome:n.cliente.nome||'Cliente da nota',fantasia:'',doc:n.cliente.doc||'',tel:n.cliente.tel||'',rua:n.cliente.end||'',numero:'',bairro:n.cliente.bairro||'',
     cidade:CIDADES.find(x=>normN(x)===normN(n.cliente.cidade))||n.cliente.cidade||'',cep:'',obs:'',tipo:'s',codFortunato:n.cliente.cod||''};db.clientes.push(c);save();toast('Cliente cadastrado');}
   else if(n.cliente.cod&&!c.codFortunato){c.codFortunato=n.cliente.cod;save();}
