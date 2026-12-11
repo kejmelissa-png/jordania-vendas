@@ -62,6 +62,8 @@ label{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
 .list .item:last-child{border-bottom:0}
 .item .t{font-weight:600}
+.list .item.venc{background:rgba(239,138,138,.08);border-left:3px solid var(--bad);padding-left:10px;margin:0 -4px;border-radius:6px}
+.card.alerta{margin-bottom:14px;border:1px solid rgba(239,138,138,.55);background:rgba(239,138,138,.07)}
 .pill{display:inline-block;font-size:11px;padding:3px 8px;border-radius:20px;background:var(--bg2);border:1px solid var(--line);color:var(--tx2);white-space:nowrap}
 .pill.ok{color:var(--ok);border-color:rgba(124,207,164,.4)}
 .pill.warn{color:var(--warn);border-color:rgba(240,184,107,.4)}
@@ -291,6 +293,7 @@ VIEWS.inicio=()=>{
   const visitasMes=db.visitas.filter(v=>mesDe(v.data)===mesAtual()).length;
   return `
   ${!db.config.configurado?`<div class="banner">⚠️ A ajuda de custo (${brl(db.config.ajudaCusto)}) e a comissão (${db.config.comMirra}%) são valores de exemplo. Ajuste em <a href="#" onclick="go('ajustes');return false" style="color:inherit"><b>Ajustes</b></a>.</div>`:''}
+  ${cardVencidas()}
   <div class="card hero">
     <div class="muted">Olá, ${esc(db.config.nome)}! Seu salário previsto para <b>${nomeMes(mesAtual(),1)}</b></div>
     <div class="ring">
@@ -432,17 +435,25 @@ function statusPag(v){
   const pend=pendencias(v);if(!pend.length)return'<span style="color:var(--ok)">pago</span>';
   if(v.partes&&v.partes.length)return`falta ${brl(pend.reduce((s,p)=>s+p.valor,0))}`;
   const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return`${k}/${n} parcelas pagas`;}
-function contasHtml(){
+function contasPend(){
   const pend=[];
   db.vendas.forEach(v=>{
     MARCA_MANUAL.forEach(fm=>{const bol=(v.pp||[]).map((p,i)=>({p,i})).filter(x=>(x.p.forma||v.pagto)===fm),lim=addDias(hoje(),7);
       bol.forEach(({p,i},j)=>{if(!p.pago&&(fm!==SEMANAL||p.venc<=lim))pend.push({v,venc:p.venc,valor:p.valor,txt:`${fm===SEMANAL?'Semanal':'Boleto'} ${j+1}/${bol.length}`,btn:`<button class="btn sm" onclick="marcarPago('${v.id}',${i})">${fm===SEMANAL?'Recebido':'Pago'}</button>`});});});
     const r=faltaPrazo(v),px=r>0.004&&cronoPrazo(v).find(p=>p.falta>0.004);if(px)pend.push({v,venc:px.venc,valor:px.falta,txt:`Crediário${px.de>1?` ${px.n}/${px.de}`:''} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
   });
-  if(!pend.length)return'';
   pend.sort((a,b)=>a.venc.localeCompare(b.venc));
-  const tot=pend.reduce((s,x)=>s+x.valor,0);
-  return`<div class="card"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2><div class="muted small" style="margin-top:-8px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,20).map(x=>{const venc=x.venc<hoje(),hj=x.venc===hoje();return`<div class="item"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div></div><div class="row"><span class="pill ${venc?'bad':hj?'warn':''}">${venc?'Venceu ':'Vence '}${fmtD(x.venc).slice(0,5)}</span>${x.btn}</div></div>`}).join('')}</div>${pend.length>20?`<div class="muted small">e mais ${pend.length-20}...</div>`:''}</div>`;
+  return pend;
+}
+const atrasoTxt=d=>{const n=diasDesde(d);return n<=1?'Vencida ontem':`Vencida há ${n} dias`;};
+function vencidas(){const h=hoje(),l=contasPend().filter(x=>x.venc<h);return{n:l.length,tot:l.reduce((s,x)=>s+x.valor,0),clis:new Set(l.map(x=>x.v.clienteId)).size};}
+function verContas(){go('vendas');setTimeout(()=>{const e=document.getElementById('contas');if(e)e.scrollIntoView({behavior:'smooth',block:'start'});},50);}
+function cardVencidas(){const x=vencidas();if(!x.n)return'';
+  return`<div class="card alerta" style="cursor:pointer" onclick="verContas()"><div class="row between"><div><h2 style="margin:0;color:var(--bad)">⚠️ ${x.n} conta${x.n>1?'s':''} vencida${x.n>1?'s':''}</h2><div class="small" style="margin-top:4px">${brl(x.tot)} para receber de ${x.clis} cliente${x.clis>1?'s':''}</div></div><button class="btn sm danger" onclick="event.stopPropagation();verContas()">Ver</button></div></div>`;}
+function contasHtml(){
+  const pend=contasPend();if(!pend.length)return'';
+  const h=hoje(),tot=pend.reduce((s,x)=>s+x.valor,0),vc=pend.filter(x=>x.venc<h),tv=vc.reduce((s,x)=>s+x.valor,0);
+  return`<div class="card" id="contas" style="scroll-margin-top:70px"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2>${vc.length?`<div class="small" style="margin-top:-6px;margin-bottom:6px;color:var(--bad);font-weight:600">⚠️ ${vc.length} vencida${vc.length>1?'s':''} · ${brl(tv)}</div>`:''}<div class="muted small" style="margin-top:${vc.length?0:-8}px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,Math.max(20,vc.length)).map(x=>{const venc=x.venc<h,hj=x.venc===h;return`<div class="item${venc?' venc':''}"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div>${venc?`<div class="small" style="color:var(--bad);font-weight:600;margin-top:2px">${atrasoTxt(x.venc)} (${fmtD(x.venc).slice(0,5)}) · ${brl(x.valor)}</div>`:''}</div><div class="row">${venc?'':`<span class="pill ${hj?'warn':''}">${hj?'Vence hoje':'Vence '+fmtD(x.venc).slice(0,5)}</span>`}${x.btn}</div></div>`}).join('')}</div>${pend.length>Math.max(20,vc.length)?`<div class="muted small">e mais ${pend.length-Math.max(20,vc.length)}...</div>`:''}</div>`;
 }
 function receber(vid){const v=db.vendas.find(x=>x.id===vid),px=cronoPrazo(v).find(p=>p.falta>0.004),falta=faltaPrazo(v),sug=px?px.falta:falta;
   const root=document.getElementById('pickRoot');root.innerHTML=`<div class="modal" onclick="if(event.target===this)this.remove()"><div class="sheet">
