@@ -92,6 +92,8 @@ label{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
 .empty{text-align:center;color:var(--tx2);padding:26px 10px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + var(--safe-b));background:var(--ok);color:#10281b;padding:10px 16px;border-radius:12px;font-weight:600;z-index:30;opacity:0;transition:opacity .25s}
 .toast.show{opacity:1}
+.toast:not(.show){pointer-events:none}
+.toast button{margin-left:12px;background:#10281b;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;font-size:14px;cursor:pointer}
 .ord{width:26px;height:26px;border-radius:50%;background:var(--rose);color:#2a1a14;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
 .rotaItem{flex-wrap:wrap}.rotaItem>.row:first-child{flex:1 1 220px}
 .done .t{text-decoration:line-through;opacity:.6}
@@ -177,7 +179,12 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const cli=id=>db.clientes.find(c=>c.id===id);
 const nomeCli=c=>c?(c.fantasia||c.nome):'(cliente removido)';
 function enderecoTxt(c){if(!c)return'';return[c.rua&&(c.rua+(c.numero?', '+c.numero:'')),c.bairro,c.cidade,'MG'].filter(Boolean).join(' - ');}
-function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),1800);}
+let TT=null,UNDO=null;
+function toast(t){const e=document.getElementById('toast');UNDO=null;e.textContent=t;e.classList.add('show');clearTimeout(TT);TT=setTimeout(()=>e.classList.remove('show'),1800);}
+function toastDesfazer(t,fn){const e=document.getElementById('toast');UNDO=fn;e.innerHTML=esc(t)+'<button onclick="desfazer()">Desfazer</button>';e.classList.add('show');clearTimeout(TT);TT=setTimeout(()=>{e.classList.remove('show');UNDO=null;},7000);}
+function desfazer(){const f=UNDO;UNDO=null;clearTimeout(TT);document.getElementById('toast').classList.remove('show');if(f)f();}
+function tirarItem(k){const it=VF.itens[k];if(!it)return;VF.itens.splice(k,1);renderItens();
+  toastDesfazer('Produto tirado: '+(it.n||''),()=>{if(!VF||!document.getElementById('sItens')){toast('A venda já foi fechada');return;}VF.itens.splice(Math.min(k,VF.itens.length),0,it);renderItens();});}
 /* Pagamento e parcelas: a comissão só entra quando o dinheiro cai.
    À vista (dinheiro, Pix, débito): cai no dia da venda.
    Cartão de crédito / link: cada parcela cai sozinha na data dela.
@@ -574,7 +581,7 @@ function renderItens(){
   const box=document.getElementById('sItens');if(!box)return;
   box.innerHTML=VF.itens.length?`<div class="card" style="padding:4px 12px;margin:8px 0">${VF.itens.map((i,k)=>`<div class="it">
     <div><div class="small" style="font-weight:600">${esc(i.n)}</div><span class="pill ${i.m}" style="cursor:pointer" title="Toque para trocar a marca" onclick="ciclaMarca(${k})">${MARCA_CURTA[i.m]||i.m}</span>${i.cod?` <span class="muted small">cód. ${esc(i.cod)}</span>`:''}${VF.modo==='conf'&&i.max!=null?` <span class="muted small">no salão: ${i.max}</span>`:''}${i.pid&&PROD[i.pid]&&precoTab(PROD[i.pid],VF.tab)!=null&&+i.p!==precoTab(PROD[i.pid],VF.tab)?' <span class="muted small">preço alterado</span>':''}</div>
-    <button class="btn sm sec" onclick="VF.itens.splice(${k},1);renderItens()">✕</button>
+    <button class="btn sm sec" onclick="tirarItem(${k})" title="Tirar produto">✕</button>
     <div class="qty"><button onclick="qtd(${k},-1)">−</button><b style="min-width:22px;text-align:center">${i.q}</b><button onclick="qtd(${k},1)">+</button><span class="muted small">× R$</span><input type="number" step="0.01" inputmode="decimal" value="${i.p}" onchange="VF.itens[${k}].p=parseFloat(this.value)||0;renderItens()"></div>
     <div class="t" style="align-self:center;text-align:right">${brl(i.q*i.p)}</div></div>`).join('')}</div>`
   :VF.modo==='venda'?`<div class="muted small" style="margin:8px 0">Nenhum produto. Toque em <b>+ Adicionar produto</b>, ou informe só o valor total abaixo.</div>
@@ -951,7 +958,8 @@ function csvRel(){const r=dadosRel(),q=x=>'"'+String(x??'').replace(/"/g,'""')+'
 
 /* ---------- rota ---------- */
 function addRota(cid){const d=hoje();db.rotas[d]=db.rotas[d]||[];if(!db.rotas[d].some(r=>r.clienteId===cid))db.rotas[d].push({clienteId:cid,feito:false});save();toast('Adicionado à rota de hoje');render();}
-function tirarRota(i){db.rotas[hoje()].splice(i,1);save();render();}
+function tirarRota(i){const d=hoje(),r=db.rotas[d],x=r&&r[i];if(!x)return;r.splice(i,1);save();render();
+  toastDesfazer('Tirado da rota: '+nomeCli(cli(x.clienteId)||{}),()=>{const a=db.rotas[d]||(db.rotas[d]=[]);a.splice(Math.min(i,a.length),0,x);save();render();});}
 function moverRota(i,dir){const r=db.rotas[hoje()],j=i+dir;if(j<0||j>=r.length)return;[r[i],r[j]]=[r[j],r[i]];save();render();}
 function abrirMaps(){
   const pend=(db.rotas[hoje()]||[]).filter(r=>!r.feito).map(r=>enderecoTxt(cli(r.clienteId))).filter(Boolean).slice(0,10);
