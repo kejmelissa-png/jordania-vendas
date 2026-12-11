@@ -147,7 +147,7 @@ const MODS={direta:'Venda direta',crediario:'Crediário',consignado:'Consignado'
 const PRAZO='A prazo';
 const SEMANAL='Semanal';
 const PAGTOS=['Dinheiro','Pix','Link de pagamento','Boleto','Cartão de débito','Cartão de crédito',SEMANAL,'A prazo'];
-const rotuloPag=f=>f===PRAZO?'A prazo (pagar depois)':f===SEMANAL?'Semanal (dia fixo)':f;
+const rotuloPag=f=>f===PRAZO?'Crediário / a prazo':f===SEMANAL?'Semanal (dia fixo)':f;
 const MARCA_MANUAL=['Boleto',SEMANAL]; // parcelas que a Jordânia marca como recebidas
 function addDias(ymd,n){const x=new Date(ymd+'T12:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);}
 const DIASEM=['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
@@ -201,8 +201,8 @@ function partesDe(v){return v.partes&&v.partes.length?v.partes:[{forma:v.pagto,v
 const temPrazo=v=>partesDe(v).some(p=>p.forma===PRAZO);
 const valorPrazo=v=>r2(partesDe(v).filter(p=>p.forma===PRAZO).reduce((s,p)=>s+(+p.valor||0),0));
 const ehParcelado=f=>!AVISTA.includes(f)&&f!==PRAZO;
-function pagtoTxt(v){if(v.partes&&v.partes.length)return v.partes.map(p=>`${p.forma} ${brl(p.valor)}${ehParcelado(p.forma)&&p.parcelas>1?' '+p.parcelas+'x':''}`).join(' + ');
-  return`${v.pagto}${v.parcelas>1?' '+v.parcelas+'x':''}`;}
+function pagtoTxt(v){if(v.partes&&v.partes.length)return v.partes.map(p=>`${p.forma===PRAZO?'Crediário':p.forma} ${brl(p.valor)}${(ehParcelado(p.forma)||p.forma===PRAZO)&&p.parcelas>1?' '+p.parcelas+'x':''}`).join(' + ');
+  return`${v.pagto===PRAZO?'Crediário':v.pagto}${v.parcelas>1?' '+v.parcelas+'x':''}`;}
 function gerarParcelas(v,antigas){const out=[];
   partesDe(v).forEach((pt,k)=>{const f=pt.forma;if(f===PRAZO)return;
     if(AVISTA.includes(f)){out.push({venc:v.data,valor:r2(+pt.valor||0),pago:true,dataPago:v.data,pt:k,forma:f});return;}
@@ -222,9 +222,15 @@ const faltaPrazo=v=>temPrazo(v)?r2(valorPrazo(v)-pagoPrazo(v)):0;
 function recebimentos(v){
   const a=(v.pp||[]).map(p=>({data:recebidaEm(v,p),valor:p.valor})).filter(x=>x.data);
   return temPrazo(v)?a.concat((v.pagtos||[]).map(p=>({data:p.data,valor:+p.valor||0}))):a;}
+/* Crediário: a parte a prazo pode ser dividida em parcelas mensais (só para lembrar os vencimentos).
+   O que ela registra como recebido vai abatendo as parcelas na ordem; a comissão é sobre o que entrou. */
+function cronoPrazo(v){const out=[];
+  partesDe(v).filter(p=>p.forma===PRAZO).forEach(pt=>{const n=Math.max(1,+pt.parcelas||1),tot=Math.round((+pt.valor||0)*100),base=Math.floor(tot/n),v1=pt.venc||v.prazo||addMeses(v.data,1);
+    for(let i=0;i<n;i++)out.push({venc:addMeses(v1,i),valor:(i===n-1?tot-base*(n-1):base)/100,n:i+1,de:n});});
+  let pago=pagoPrazo(v);return out.map(p=>{const ab=Math.min(pago,p.valor);pago=r2(pago-ab);return Object.assign(p,{falta:r2(p.valor-ab)});});}
 function pendencias(v){
-  const a=(v.pp||[]).filter(p=>!recebidaEm(v,p)).map(p=>({venc:p.venc,valor:p.valor})),r=faltaPrazo(v);
-  if(r>0.004)a.push({venc:(partesDe(v).find(p=>p.forma===PRAZO)||{}).venc||v.prazo||v.data,valor:r});return a;}
+  const a=(v.pp||[]).filter(p=>!recebidaEm(v,p)).map(p=>({venc:p.venc,valor:p.valor}));
+  if(faltaPrazo(v)>0.004)cronoPrazo(v).filter(p=>p.falta>0.004).forEach(p=>a.push({venc:p.venc,valor:p.falta,prazo:p}));return a;}
 function totaisMarca(v){const t=zeroMarcas();
   if(temItens(v)){const s=somaItens(v.itens),f=s?(+v.valor||0)/s:1;v.itens.forEach(i=>{t[MARCAS[i.m]?i.m:'mirra']+=(+i.q||0)*(+i.p||0)*f;});}
   else t[MARCAS[v.marca]?v.marca:'mirra']+=+v.valor||0;return t;}
@@ -336,14 +342,15 @@ VIEWS.inicio=()=>{
 let filtroCli='';
 VIEWS.clientes=()=>{
   const q=filtroCli.toLowerCase();
-  const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
   return `
   <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
+  ${avisoRepetidos()}
   <div class="card list" id="lstCli">${listaClientes(lst)}</div>
   <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
 };
 function listaClientes(lst){
-  if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
+  if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
   if(!lst.length)return`<div class="empty">Nenhum cliente ainda.<br>Toque em <b>+ Novo cliente</b> para começar.</div>`;
   return lst.map(c=>{const[s,k]=statusVisita(ultimaVisita(c.id));return`<div class="item" onclick="verCliente('${c.id}')" style="cursor:pointer"><div><div class="t">${esc(nomeCli(c))}</div><div class="muted small">${esc(c.fantasia?c.nome+' · ':'')}${esc(c.bairro||'')}${c.cidade?' · '+esc(c.cidade):''}</div></div><span class="pill ${k}">${s}</span></div>`}).join('');
 }
@@ -366,6 +373,7 @@ VIEWS.rota=()=>{
       <div class="muted small" style="margin-top:8px">Dica: organize por bairro para gastar menos combustível. O Google Maps aceita até 10 paradas por vez.</div>`
     :`<div class="empty">Sua rota de hoje está vazia.<br>Adicione clientes abaixo.</div>`}
   </div>
+  ${avisoRepetidos()}
   <div class="card">
     <h2>Adicionar à rota</h2>
     <div class="muted small" style="margin-top:-8px;margin-bottom:6px">Quem está há mais tempo sem visita aparece primeiro</div>
@@ -427,7 +435,7 @@ VIEWS.ajustes=()=>{const c=db.config;return `
   <div class="card"><button class="btn sec" onclick="demo()">Carregar dados de exemplo</button> <button class="btn danger" onclick="apagarTudo()">Apagar tudo</button></div>`;};
 
 function statusPag(v){
-  if(v.pagto===PRAZO){const pg=pagoPrazo(v);return pg>=(+v.valor||0)-0.004?'<span style="color:var(--ok)">pago</span>':`recebido ${brl(pg)}${v.prazo?' · vence '+fmtD(v.prazo).slice(0,5):''}`;}
+  if(v.pagto===PRAZO){const pg=pagoPrazo(v);return pg>=(+v.valor||0)-0.004?'<span style="color:var(--ok)">pago</span>':(()=>{const px=cronoPrazo(v).find(p=>p.falta>0.004);return`recebido ${brl(pg)}${px?' · '+(px.de>1?px.n+'ª parcela ':'')+'vence '+fmtD(px.venc).slice(0,5):''}`;})();}
   const pend=pendencias(v);if(!pend.length)return'<span style="color:var(--ok)">pago</span>';
   if(v.partes&&v.partes.length)return`falta ${brl(pend.reduce((s,p)=>s+p.valor,0))}`;
   const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return`${k}/${n} parcelas pagas`;}
@@ -436,18 +444,18 @@ function contasHtml(){
   db.vendas.forEach(v=>{
     MARCA_MANUAL.forEach(fm=>{const bol=(v.pp||[]).map((p,i)=>({p,i})).filter(x=>(x.p.forma||v.pagto)===fm),lim=addDias(hoje(),7);
       bol.forEach(({p,i},j)=>{if(!p.pago&&(fm!==SEMANAL||p.venc<=lim))pend.push({v,venc:p.venc,valor:p.valor,txt:`${fm===SEMANAL?'Semanal':'Boleto'} ${j+1}/${bol.length}`,btn:`<button class="btn sm" onclick="marcarPago('${v.id}',${i})">${fm===SEMANAL?'Recebido':'Pago'}</button>`});});});
-    const r=faltaPrazo(v);if(r>0.004)pend.push({v,venc:pendencias(v).slice(-1)[0].venc,valor:r,txt:`${v.mod&&v.mod!=='direta'?MODS[v.mod]:'A prazo'} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
+    const r=faltaPrazo(v),px=r>0.004&&cronoPrazo(v).find(p=>p.falta>0.004);if(px)pend.push({v,venc:px.venc,valor:px.falta,txt:`Crediário${px.de>1?` ${px.n}/${px.de}`:''} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
   });
   if(!pend.length)return'';
   pend.sort((a,b)=>a.venc.localeCompare(b.venc));
   const tot=pend.reduce((s,x)=>s+x.valor,0);
   return`<div class="card"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2><div class="muted small" style="margin-top:-8px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,20).map(x=>{const venc=x.venc<hoje(),hj=x.venc===hoje();return`<div class="item"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div></div><div class="row"><span class="pill ${venc?'bad':hj?'warn':''}">${venc?'Venceu ':'Vence '}${fmtD(x.venc).slice(0,5)}</span>${x.btn}</div></div>`}).join('')}</div>${pend.length>20?`<div class="muted small">e mais ${pend.length-20}...</div>`:''}</div>`;
 }
-function receber(vid){const v=db.vendas.find(x=>x.id===vid),falta=faltaPrazo(v);
+function receber(vid){const v=db.vendas.find(x=>x.id===vid),px=cronoPrazo(v).find(p=>p.falta>0.004),falta=faltaPrazo(v),sug=px?px.falta:falta;
   const root=document.getElementById('pickRoot');root.innerHTML=`<div class="modal" onclick="if(event.target===this)this.remove()"><div class="sheet">
   <h2>Receber pagamento</h2><div class="muted">${esc(nomeCli(cli(v.clienteId)))} · ${MODS[v.mod]||'A prazo'} de ${fmtD(v.data)}</div>
   <div class="muted small" style="margin-top:6px">${v.partes&&v.partes.length?'Parte a prazo':'Total'} ${brl(valorPrazo(v))} · já recebido ${brl(pagoPrazo(v))} · falta <b>${brl(falta)}</b></div>
-  <div class="grid2"><div><label>Valor recebido (R$)</label><input id="rcVal" type="number" step="0.01" inputmode="decimal" value="${falta}"></div><div><label>Data</label><input id="rcData" type="date" value="${hoje()}"></div></div>
+  <div class="grid2"><div><label>Valor recebido (R$)</label><input id="rcVal" type="number" step="0.01" inputmode="decimal" value="${sug}"></div><div><label>Data</label><input id="rcData" type="date" value="${hoje()}"></div></div>
   <label>Forma</label><select id="rcForma">${['Dinheiro','Pix','Cartão de débito','Cartão de crédito','Boleto','Transferência'].map(x=>`<option>${x}</option>`).join('')}</select>
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="document.getElementById('pickRoot').innerHTML=''">Cancelar</button><button class="btn" style="flex:1" onclick="salvarRecebimento('${vid}')">Registrar</button></div></div></div>`;}
 function salvarRecebimento(vid){const v=db.vendas.find(x=>x.id===vid),valor=parseFloat(document.getElementById('rcVal').value);
@@ -499,6 +507,7 @@ function verCliente(id){
   <div class="chips" style="margin:14px 0">
     <button class="chip" onclick="fechar();formVenda(null,'${id}')">🛍️ Nova venda</button>
     <button class="chip" onclick="checkin('${id}')">📍 Registrar visita</button>
+    <button class="chip" onclick="escolherJuntar('${id}')">🔁 Juntar com outro cadastro</button>
     <button class="chip" onclick="consigCliente('${id}')">📦 Consignado${saldoConsig(id).length?' ('+brl(valorSaldo(saldoConsig(id)))+')':''}</button>
     <button class="chip" onclick="addRota('${id}');fechar()">➕ Rota de hoje</button>
     ${enderecoTxt(c)?`<a class="chip" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoTxt(c))}" style="text-decoration:none">🗺️ Mapa</a>`:''}
@@ -552,7 +561,7 @@ function formVenda(id,cid,fromVisit,pre){
   <div id="pagUma">
   <div class="chips" id="sPag">${PAGTOS.map(p=>`<button class="chip ${p===(v.partes&&v.partes.length?v.partes[0].forma:v.pagto)?'on':''}" data-f="${p}" onclick="selChip(this);togParc()">${rotuloPag(p)}</button>`).join('')}</div>
   <div id="parcBox" class="grid2"><div><label>Parcelas</label><select id="sParc" onchange="togParc()">${Array.from({length:v.pagto===SEMANAL?52:12},(_,i)=>`<option value="${i+1}" ${i+1==v.parcelas?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label id="lbVenc">1º vencimento</label><input id="sVenc" onchange="togParc()" type="date" value="${v.venc1||(v.pp&&v.pp[0]&&!AVISTA.includes(v.pagto)?v.pp[0].venc:addMeses(v.data,1))}"></div></div>
-  <div id="prazoBox"><label>Prazo para pagar</label><input id="sPrazo" type="date" value="${v.prazo||addMeses(v.data,1)}">
+  <div id="prazoBox"><div class="grid2"><div><label>Parcelas</label><select id="sPrazoParc">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1==(v.pagto===PRAZO?v.parcelas||1:1)?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>Prazo / 1º vencimento</label><input id="sPrazo" type="date" value="${v.prazo||addMeses(v.data,1)}"></div></div>
     <div class="muted small" style="margin-top:6px">O salão pode pagar tudo de uma vez ou em partes. Você registra cada pagamento em Vendas → Contas a receber.</div>
   </div></div>
     ${id&&temPrazo(v)?`<label>Pagamentos recebidos${v.partes&&v.partes.length?' (parte a prazo)':''}</label><div class="card" style="padding:4px 12px;margin:0">${(v.pagtos||[]).map(p=>`<div class="item"><div class="small">${fmtD(p.data)} · ${esc(p.forma||'')}</div><div class="row"><b>${brl(p.valor)}</b><button class="btn sm sec" onclick="apagarRecebimento('${id}','${p.id}')">✕</button></div></div>`).join('')||'<div class="muted small" style="padding:8px 0">Nenhum ainda.</div>'}</div>
@@ -592,11 +601,11 @@ function prevCom(){const e=document.getElementById('sCom');if(!e||!VF)return;e.t
 /* ---- pagamento dividido em várias formas ---- */
 const numBR=x=>r2(parseFloat(String(x??'').replace(',','.'))||0);
 function dividirPag(){const f=document.querySelector('#sPag .on').dataset.f;
-  VF.partes=[{forma:f,valor:'',parcelas:ehParcelado(f)?+val('sParc')||1:1,venc:f===PRAZO?val('sPrazo'):ehParcelado(f)?val('sVenc'):''},{forma:'Pix',valor:'',parcelas:1,venc:''}];renderPartes();}
+  VF.partes=[{forma:f,valor:'',parcelas:ehParcelado(f)?+val('sParc')||1:f===PRAZO?+val('sPrazoParc')||1:1,venc:f===PRAZO?val('sPrazo'):ehParcelado(f)?val('sVenc'):''},{forma:'Pix',valor:'',parcelas:1,venc:''}];renderPartes();}
 function umaForma(){const p=(VF.partes||[]).find(x=>numBR(x.valor)>0)||VF.partes[0];VF.partes=null;
   if(p){document.querySelectorAll('#sPag .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===p.forma));
     if(ehParcelado(p.forma)){document.getElementById('sParc').value=p.parcelas||1;if(p.venc)document.getElementById('sVenc').value=p.venc;}
-    if(p.forma===PRAZO&&p.venc)document.getElementById('sPrazo').value=p.venc;}
+    if(p.forma===PRAZO){if(p.venc)document.getElementById('sPrazo').value=p.venc;document.getElementById('sPrazoParc').value=p.parcelas||1;}}
   renderPartes();togParc();}
 function addParte(){const falta=r2(vfTotal()-VF.partes.reduce((s,p)=>s+numBR(p.valor),0));VF.partes.push({forma:'Pix',valor:falta>0?falta:'',parcelas:1,venc:''});renderPartes();}
 function setParte(k,campo,x){VF.partes[k][campo]=x;if(campo==='forma'){renderPartes();}else{somaPartes();prevCom();}}
@@ -610,7 +619,7 @@ function renderPartes(){const box=document.getElementById('sPartes'),uma=documen
       <input type="number" step="0.01" inputmode="decimal" placeholder="R$" style="width:120px" value="${p.valor}" oninput="setParte(${k},'valor',this.value)" onchange="completaParte()">
       ${VF.partes.length>1?`<button class="btn sm sec" onclick="VF.partes.splice(${k},1);renderPartes()">✕</button>`:''}</div>
     ${ehParcelado(p.forma)?`<div class="grid2"><div><label>Parcelas</label><select onchange="setParte(${k},'parcelas',+this.value);renderPartes()">${Array.from({length:p.forma===SEMANAL?52:12},(_,i)=>`<option value="${i+1}" ${i+1==p.parcelas?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>${p.forma===SEMANAL?'1º pagamento (define o dia)':'1º vencimento'}</label><input type="date" value="${p.venc||venc1Pad(p.forma,d0)}" onchange="setParte(${k},'venc',this.value);renderPartes()"></div></div>${p.forma===SEMANAL&&numBR(p.valor)>0?`<div class="muted small" style="margin-top:6px">${resumoSemanal(p.parcelas,numBR(p.valor),p.venc||venc1Pad(p.forma,d0))}</div>`:''}`
-      :p.forma===PRAZO?`<label>Prazo para pagar</label><input type="date" value="${p.venc||addMeses(d0,1)}" onchange="setParte(${k},'venc',this.value)">`:''}
+      :p.forma===PRAZO?`<div class="grid2"><div><label>Parcelas</label><select onchange="setParte(${k},'parcelas',+this.value);renderPartes()">${Array.from({length:12},(_,i)=>`<option value="${i+1}" ${i+1==(p.parcelas||1)?'selected':''}>${i+1}x</option>`).join('')}</select></div><div><label>${(p.parcelas||1)>1?'1º vencimento':'Prazo para pagar'}</label><input type="date" value="${p.venc||addMeses(d0,1)}" onchange="setParte(${k},'venc',this.value);renderPartes()"></div></div>${(p.parcelas||1)>1&&numBR(p.valor)>0?`<div class="muted small" style="margin-top:6px">${p.parcelas}x de ${brl(numBR(p.valor)/p.parcelas)}, todo dia ${(p.venc||addMeses(d0,1)).slice(8)} a partir de ${fmtD(p.venc||addMeses(d0,1))}. Você registra cada pagamento em Contas a receber.</div>`:''}`:''}
   </div>`).join('')+`<div class="row between"><button class="btn sm sec" onclick="addParte()">+ Outra forma</button><div id="sSoma" class="small" style="text-align:right"></div></div>`;
   somaPartes();
   const o=document.getElementById('sComObs');if(o)o.textContent='Cada parte entra na comissão conforme a forma dela: à vista no dia, cartão por parcela, boleto e semanal quando você marcar recebido, a prazo quando pagar.';}
@@ -630,8 +639,8 @@ function salvarVenda(){
   const d={clienteId:val('sCli'),tab:VF.tab,mod:VF.mod,pedido:val('sPed'),itens:structuredClone(VF.itens).map(({max,...i})=>i),desconto:VF.itens.length?(+VF.desconto||0):0,
     marca:VF.itens.length?Object.keys(tm).sort((a,b)=>tm[b]-tm[a])[0]:VF.marca,
     produtos:VF.itens.length?'':val('sProd'),obs:VF.itens.length?val('sProd'):'',valor:r2(vfTotal()),data:val('sData')||hoje(),pagto:pag,
-    parcelas:AVISTA.includes(pag)||pag===PRAZO?1:+val('sParc'),venc1:AVISTA.includes(pag)||pag===PRAZO?null:(val('sVenc')||null),prazo:pag===PRAZO?(val('sPrazo')||null):null};
-  if(VF.partes){const dv=d.data,ps=VF.partes.map(p=>({forma:p.forma,valor:numBR(p.valor),parcelas:ehParcelado(p.forma)?Math.max(1,+p.parcelas||1):1,venc:ehParcelado(p.forma)?(p.venc||venc1Pad(p.forma,dv)):p.forma===PRAZO?(p.venc||addMeses(dv,1)):null})).filter(p=>p.valor>0);
+    parcelas:AVISTA.includes(pag)?1:pag===PRAZO?+val('sPrazoParc')||1:+val('sParc'),venc1:AVISTA.includes(pag)||pag===PRAZO?null:(val('sVenc')||null),prazo:pag===PRAZO?(val('sPrazo')||null):null};
+  if(VF.partes){const dv=d.data,ps=VF.partes.map(p=>({forma:p.forma,valor:numBR(p.valor),parcelas:ehParcelado(p.forma)||p.forma===PRAZO?Math.max(1,+p.parcelas||1):1,venc:ehParcelado(p.forma)?(p.venc||venc1Pad(p.forma,dv)):p.forma===PRAZO?(p.venc||addMeses(dv,1)):null})).filter(p=>p.valor>0);
     const soma=r2(ps.reduce((s,p)=>s+p.valor,0)),dif=r2(d.valor-soma);
     if(!ps.length){toast('Informe o valor de cada forma de pagamento');return;}
     if(Math.abs(dif)>=0.005){toast(`A soma das formas (${brl(soma)}) não bate com o total (${brl(d.valor)}): ${dif>0?'falta':'passou'} ${brl(Math.abs(dif))}`);return;}
@@ -760,6 +769,72 @@ function formConferencia(cid,vendidos){
 function confParaVenda(){const vend=VF.itens.filter(i=>i.q>0);if(!vend.length){toast('Marque os produtos vendidos');return;}
   const cid=VF.cid;fechar();formVenda(null,cid,false,{clienteId:cid,mod:'consignado',pagto:VF.prazo?PRAZO:'Pix',data:VF.data||hoje(),itens:vend.map(({max,...i})=>i),desconto:VF.desconto||0,pedido:VF.pedido||''});}
 
+/* ---------- clientes repetidos ---------- */
+const PAL_GEN=new Set(['SALAO','SALON','STUDIO','ESTUDIO','ESPACO','BELESA','CABELEIREIRA','CABELEIREIRO','CABELEREIRA','DE','DA','DO','DAS','DOS','E','ME','MEI','LTDA','EIRELI','EPP','SA','HAIR','BEAUTI','BEAUTY','STUDIO']);
+function tokensNome(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ')
+  .replace(/PH/g,'F').replace(/Z/g,'S').replace(/Y/g,'I').replace(/W/g,'V').replace(/H/g,'').replace(/(.)\1+/g,'$1')
+  .split(/\s+/).filter(t=>t.length>1&&!PAL_GEN.has(t));}
+function nomesDe(c){return[c.nome,c.fantasia,...(c.outrosNomes||[])].filter(Boolean);}
+function quaseIgual(a,b){if(a===b)return true;if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return false;
+  let i=0,j=0,e=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;continue;}if(++e>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++;}}return e+(a.length-i)+(b.length-j)<=1;}
+// 0 = nada a ver; >=1 = todas as palavras do nome menor aparecem no maior
+function parecenca(a,b){const A=tokensNome(a),B=tokensNome(b);if(!A.length||!B.length)return 0;
+  const [p,g]=A.length<=B.length?[A,B]:[B,A];const com=p.filter(t=>g.some(u=>quaseIgual(t,u))).length;
+  if(!com||!g.some(u=>quaseIgual(p[0],u)))return 0;return com/p.length+com*0.01;}
+function parecencaCli(c,nome){let m=0;for(const n of nomesDe(c))m=Math.max(m,parecenca(n,nome));return m;}
+function parecidosCom(nomes,exceto){return db.clientes.filter(c=>c.id!==exceto).map(c=>({c,s:Math.max(0,...nomes.map(n=>parecencaCli(c,n)))})).filter(x=>x.s>=1).sort((a,b)=>b.s-a.s).map(x=>x.c);}
+const parDup=(a,b)=>[a,b].sort().join('|');
+function clientesRepetidos(){const nao=new Set(db.config.naoRepetidos||[]),out=[],cs=db.clientes;
+  for(let i=0;i<cs.length;i++)for(let j=i+1;j<cs.length;j++){const a=cs[i],b=cs[j];
+    const da=(a.doc||'').replace(/\D/g,''),dbb=(b.doc||'').replace(/\D/g,'');
+    if(da&&dbb&&da!==dbb)continue;                       // CPF/CNPJ diferentes: são pessoas diferentes
+    if(nao.has(parDup(a.id,b.id)))continue;
+    const s=Math.max(0,...nomesDe(a).map(n=>parecencaCli(b,n)))+(da&&da===dbb?2:0);
+    if(s>=1)out.push({a,b,s});}
+  return out.sort((x,y)=>y.s-x.s);}
+function resumoCli(c){const nv=db.vendas.filter(v=>v.clienteId===c.id).length,u=ultimaVisita(c.id);
+  return[c.fantasia?c.nome:'',enderecoTxt(c).replace(/ - MG$/,''),c.doc?'CPF/CNPJ '+c.doc:'',nv?`${nv} venda${nv>1?'s':''}`:'sem vendas',u?'última '+fmtD(u):'nunca visitado'].filter(Boolean).join(' · ');}
+// mantém o cadastro feito à mão (com endereço/nome fantasia) quando houver
+const pesoCad=c=>(c.fantasia?2:0)+(c.rua?2:0)+(c.bairro?1:0)+(c.tel?1:0);
+function avisoRepetidos(){const r=clientesRepetidos();if(!r.length)return'';const x=r[0];
+  return`<div class="banner" style="cursor:pointer" onclick="verRepetidos()">🔁 ${r.length===1?'Este cliente parece estar cadastrado duas vezes':`${r.length} clientes parecem estar cadastrados duas vezes`}: <b>${esc(nomeCli(x.a))}</b> e <b>${esc(nomeCli(x.b))}</b>${r.length>1?'...':''} As vendas de um não contam como visita no outro. <u>Conferir e juntar</u></div>`;}
+function verRepetidos(){const r=clientesRepetidos();
+  if(!r.length){modal(`<h2>Nenhum cliente repetido</h2><button class="btn block" style="margin-top:14px" onclick="fechar();render()">Ok</button>`);return;}
+  modal(`<h2>Clientes repetidos?</h2><div class="muted small" style="margin-bottom:10px">Juntar passa vendas, visitas, consignado e rotas para um cadastro só. Nada é apagado.</div>
+  ${r.map(({a,b})=>{const[k,o]=pesoCad(a)>=pesoCad(b)?[a,b]:[b,a];return`<div class="card" style="background:var(--card)">
+    <div class="t">${esc(nomeCli(k))}</div><div class="muted small">${esc(resumoCli(k))}</div>
+    <div class="t" style="margin-top:8px">${esc(nomeCli(o))}</div><div class="muted small">${esc(resumoCli(o))}</div>
+    <div class="row wrap" style="margin-top:10px;gap:6px">
+      <button class="btn sm" onclick="juntarClientes('${k.id}','${o.id}',verRepetidos)">Juntar em ${esc(nomeCli(k))}</button>
+      <button class="btn sm sec" onclick="juntarClientes('${o.id}','${k.id}',verRepetidos)">Juntar em ${esc(nomeCli(o))}</button>
+      <button class="btn sm sec" onclick="naoRepetido('${a.id}','${b.id}')">São diferentes</button></div></div>`}).join('')}
+  <button class="btn sec block" style="margin-top:10px" onclick="fechar();render()">Fechar</button>`);}
+function naoRepetido(a,b){db.config.naoRepetidos=[...(db.config.naoRepetidos||[]),parDup(a,b)];save();verRepetidos();}
+let DESFAZ_JUNTAR=null;
+function juntarClientes(fica,sai,depois){const k=cli(fica),o=cli(sai);if(!k||!o)return;
+  DESFAZ_JUNTAR={clientes:structuredClone(db.clientes),vendas:structuredClone(db.vendas),visitas:structuredClone(db.visitas),consig:structuredClone(db.consig||[]),rotas:structuredClone(db.rotas)};
+  for(const arr of [db.vendas,db.visitas,db.consig||[]])for(const x of arr)if(x.clienteId===sai)x.clienteId=fica;
+  for(const d of Object.keys(db.rotas)){const r=db.rotas[d];if(!r.some(x=>x.clienteId===sai))continue;
+    const ja=r.find(x=>x.clienteId===fica);
+    if(ja){const i=r.findIndex(x=>x.clienteId===sai);ja.feito=ja.feito||r[i].feito;r.splice(i,1);}else r.forEach(x=>{if(x.clienteId===sai)x.clienteId=fica;});}
+  // nome: o da nota (com código/CPF) vira o nome; o do cadastro à mão vira o nome fantasia
+  const nota=c=>!!(c.codFortunato||c.doc);
+  if(!k.fantasia){if(nota(o)&&!nota(k)){k.fantasia=k.nome;k.nome=o.nome;}else if(nomeCli(o)!==k.nome)k.fantasia=nomeCli(o);}
+  for(const f of ['doc','tel','rua','numero','bairro','cidade','cep','codFortunato','tipo'])if(!k[f]&&o[f])k[f]=o[f];
+  if(o.obs&&o.obs!==k.obs)k.obs=[k.obs,o.obs].filter(Boolean).join(' · ');
+  k.outrosNomes=[...new Set([...(k.outrosNomes||[]),...nomesDe(o)])].filter(n=>n!==k.nome&&n!==k.fantasia);
+  if(o.criado&&(!k.criado||o.criado<k.criado))k.criado=o.criado;
+  db.clientes=db.clientes.filter(c=>c.id!==sai);save();
+  modal(`<h2>Pronto, juntei</h2><div class="muted">Agora é tudo <b>${esc(nomeCli(k))}</b>. ${esc(resumoCli(k))}</div>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="desfazerJuntar()">Desfazer</button><button class="btn" style="flex:1" onclick="${depois?'verRepetidos()':"fechar();render()"}">Ok</button></div>`);}
+function desfazerJuntar(){if(!DESFAZ_JUNTAR)return;Object.assign(db,DESFAZ_JUNTAR);DESFAZ_JUNTAR=null;save();fechar();render();toast('Desfeito');}
+function escolherJuntar(id){const c=cli(id),par=parecidosCom(nomesDe(c),id),par1=new Set(par.map(x=>x.id));
+  const resto=db.clientes.filter(x=>x.id!==id&&!par1.has(x.id)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  const item=x=>`<div class="item" style="cursor:pointer" onclick="juntarClientes('${id}','${x.id}')"><div><div class="t">${esc(nomeCli(x))}</div><div class="muted small">${esc(resumoCli(x))}</div></div><span class="btn sm sec">Juntar</span></div>`;
+  modal(`<h2>Juntar com ${esc(nomeCli(c))}</h2><div class="muted small" style="margin-bottom:10px">Escolha o cadastro repetido. As vendas e visitas dele passam para <b>${esc(nomeCli(c))}</b>.</div>
+  ${par.length?`<div class="muted small">Parecidos</div><div class="list">${par.map(item).join('')}</div><div class="muted small" style="margin-top:12px">Todos</div>`:''}
+  <div class="list">${resto.map(item).join('')}</div><button class="btn sec block" style="margin-top:10px" onclick="verCliente('${id}')">Voltar</button>`);}
+
 /* ---------- importar nota em PDF ---------- */
 let PDFJS=null;
 async function carregarPdfjs(){if(PDFJS)return PDFJS;
@@ -768,7 +843,7 @@ async function carregarPdfjs(){if(PDFJS)return PDFJS;
 function escolherNota(){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=()=>i.files[0]&&lerArquivoNota(i.files[0]);i.click();}
 const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'olya':'mirra';
 function acharCliente(cn){const d=(cn.doc||'').replace(/\D/g,'');
-  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>normN(c.nome)===normN(cn.nome));}
+  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>cn.nome&&nomesDe(c).some(x=>normN(x)===normN(cn.nome)));}
 let NOTA_ATUAL=null;
 async function lerArquivoNota(f){
   if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){toast('Por enquanto só PDF');return;}
@@ -777,7 +852,7 @@ async function lerArquivoNota(f){
     if(!n.itens.length){modal(`<h2>Não consegui ler esta nota</h2><div class="muted">${n.aviso||'Não encontrei produtos no PDF. Ele precisa ser o PDF gerado pelo sistema (com texto), não uma foto.'}</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
     n.itens.forEach(i=>i.m=marcaPorCodigo(i.cod));n.arquivo=f.name;NOTA_ATUAL=n;conferirNota();}
   catch(e){console.error(e);toast('Não consegui abrir o PDF. Verifique a internet.');}}
-function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
+function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:parecidosCom([n.cliente.nome]).slice(0,4),dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
   const nome=(n.arquivo||'').toUpperCase(),sug=/VENDID/.test(nome)?'conferencia':/CONSIG/.test(nome)?'ajuste':/A PRAZO/.test(n.pagtos.map(p=>p.forma).join())?'crediario':'direta';
   const ok=Math.abs(n.somaItens-(n.total||n.somaItens))<0.02;
   modal(`<h2>Confira a nota</h2>
@@ -786,7 +861,8 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedid
   <div class="card" style="background:var(--card)">
     <div class="row between"><b>Pedido ${esc(n.pedido||'?')}</b><span class="muted">${fmtD(n.data)}</span></div>
     <div style="margin-top:6px">${esc(n.cliente.nome||'?')} <span class="muted small">${esc(n.cliente.doc||'')}</span></div>
-    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:'<span style="color:var(--warn)">Cliente novo: será cadastrado com os dados da nota</span>'}</div>
+    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:par.length?'<span style="color:var(--warn)">Não achei este nome exato. É um destes clientes?</span>':'<span style="color:var(--warn)">Cliente novo: será cadastrado com os dados da nota</span>'}</div>
+    ${par.length?`<div class="chips" id="ntCli" style="flex-direction:column;align-items:stretch;margin-top:8px">${par.map((x,i)=>`<button class="chip ${i===0?'on':''}" data-id="${x.id}" onclick="selChip(this)" style="text-align:left">${esc(nomeCli(x))}<span class="muted small"> · ${esc(resumoCli(x))}</span></button>`).join('')}<button class="chip" data-id="" onclick="selChip(this)" style="text-align:left">Não, é um cliente novo</button></div>`:''}
     <div class="muted small" style="margin-top:8px">${n.itens.length} produtos (${n.qtdItens} unidades) · Total ${brl(n.total)}${n.desconto?` · Desconto ${brl(n.desconto)}`:''} · <b>A pagar ${brl(n.apagar??n.total)}</b></div>
     ${n.pagtos.length?`<div class="muted small">Na nota: ${n.pagtos.map(p=>esc(p.forma)+' '+brl(p.valor)).join(', ')}</div>`:''}
   </div>
@@ -795,7 +871,9 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),dup=n.pedid
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarNota()">Continuar</button></div>`);}
 function formaNota(s){const t=normN(s);return/PRAZO|CREDIARIO/.test(t)?PRAZO:/PIX/.test(t)?'Pix':/DEB/.test(t)?'Cartão de débito':/CRED|CARTAO/.test(t)?'Cartão de crédito':/BOLETO/.test(t)?'Boleto':/LINK/.test(t)?'Link de pagamento':/DINHEIRO|ESPECIE/.test(t)?'Dinheiro':PRAZO;}
 function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .on').dataset.k;
-  let c=acharCliente(n.cliente);
+  const esc1=document.querySelector('#ntCli .on');
+  let c=esc1?(esc1.dataset.id?cli(esc1.dataset.id):null):acharCliente(n.cliente);
+  if(c&&esc1&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;save();}
   if(!c){c={id:uid(),criado:hoje(),nome:n.cliente.nome||'Cliente da nota',fantasia:'',doc:n.cliente.doc||'',tel:n.cliente.tel||'',rua:n.cliente.end||'',numero:'',bairro:n.cliente.bairro||'',
     cidade:CIDADES.find(x=>normN(x)===normN(n.cliente.cidade))||n.cliente.cidade||'',cep:'',obs:'',tipo:'s',codFortunato:n.cliente.cod||''};db.clientes.push(c);save();toast('Cliente cadastrado');}
   else if(n.cliente.cod&&!c.codFortunato){c.codFortunato=n.cliente.cod;save();}
