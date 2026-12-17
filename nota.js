@@ -44,5 +44,22 @@ async function lerNotaPDF(arrayBuffer,pdfjs){
   for(let i=1;i<=doc.numPages;i++){const pg=await doc.getPage(i);const tc=await pg.getTextContent();linhas=linhas.concat(linhasDeItens(tc.items));}
   return parseNota(linhas);
 }
-g.NOTA={parseNota,linhasDeItens,lerNotaPDF};
+// Abre um .zip (como os que mandamos com os pedidos da semana) e devolve os arquivos de dentro.
+// Usa o DecompressionStream do próprio navegador (Chrome, Edge, Safari/iPhone 16.4+), sem biblioteca.
+async function lerZip(buf){
+  const u=new Uint8Array(buf),dv=new DataView(u.buffer,u.byteOffset,u.byteLength);let e=-1;
+  for(let i=u.length-22;i>=Math.max(0,u.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break;}
+  if(e<0)throw new Error('Não é um arquivo .zip');
+  const tot=dv.getUint16(e+10,true),out=[];let p=dv.getUint32(e+16,true);
+  for(let k=0;k<tot&&dv.getUint32(p,true)===0x02014b50;k++){
+    const flags=dv.getUint16(p+8,true),met=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;
+    if(name.endsWith('/')||(flags&1))continue;   // pasta ou arquivo com senha
+    const ini=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),dados=u.slice(ini,ini+csize);
+    if(met===0)out.push({name,buf:dados.buffer});
+    else if(met===8)out.push({name,buf:await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()});
+  }
+  return out;
+}
+g.NOTA={parseNota,linhasDeItens,lerNotaPDF,lerZip};
 })(typeof window!=='undefined'?window:globalThis);

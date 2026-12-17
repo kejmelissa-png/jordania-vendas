@@ -407,7 +407,8 @@ VIEWS.vendas=()=>{
   <div class="card list">
     ${vs.length?vs.map(v=>`<div class="item" onclick="formVenda('${v.id}')" style="cursor:pointer"><div><div class="t">${esc(nomeCli(cli(v.clienteId)))}</div><div class="muted small">${fmtD(v.data)} · ${esc(pagtoTxt(v))} ${produtosTxt(v)?'· '+esc(produtosTxt(v).slice(0,90)):''}</div></div><div style="text-align:right;flex:none"><div class="t">${brl(v.valor)}</div>${marcaPill(v)} <span class="muted small">+${brl(comissaoVenda(v))}</span><div class="muted small">${statusPag(v)}</div></div></div>`).join(''):`<div class="empty">Nenhuma venda em ${nomeMes(filtroMesVendas)}.</div>`}
   </div>
-  <button class="btn sec block noprint" style="margin-bottom:80px" onclick="escolherNota()">📎 Importar nota (PDF)</button>
+  ${FILA&&FILA.i<FILA.notas.length?`<div class="card noprint" style="margin-bottom:10px"><div class="small">📎 Importação de notas parada na <b>${FILA.i+1} de ${FILA.notas.length}</b> (faltam ${FILA.notas.length-FILA.i}).</div><div class="row" style="margin-top:8px"><button class="btn sm sec" onclick="descartarFila()">Descartar</button><button class="btn sm" style="flex:1" onclick="abrirFila()">Continuar importação</button></div></div>`:''}
+  <button class="btn sec block noprint" style="margin-bottom:80px" onclick="escolherNota()">📎 Importar notas (um ou vários PDFs, ou .zip)</button>
   <button class="btn fab" onclick="formVenda()">+ Nova venda</button>`;
 };
 
@@ -564,8 +565,8 @@ function formVenda(id,cid,fromVisit,pre){
   const v=id?db.vendas.find(x=>x.id===id):Object.assign({data:hoje(),marca:'mirra',pagto:'Pix',parcelas:1,clienteId:cid||'',mod:'direta'},pre||{});
   const c0=cli(v.clienteId);
   VF={id,fromVisit,modo:'venda',itens:structuredClone(v.itens||[]),tab:v.tab||(c0&&c0.tipo==='c'?'c':'s'),marca:v.marca||'mirra',valorManual:temItens(v)?'':(v.valor??''),
-      desconto:v.desconto||0,mod:v.mod||'direta',partes:v.partes&&v.partes.length?structuredClone(v.partes):null,conf:pre&&pre._conf||v.conf||null,pedido:v.pedido||'',arquivo:pre&&pre._arquivo||v.arquivo||''};
-  modal(`<h2>${id?'Editar':'Nova'} venda${VF.mod==='consignado'?' (conferência do consignado)':''}</h2>
+      desconto:v.desconto||0,mod:v.mod||'direta',partes:v.partes&&v.partes.length?structuredClone(v.partes):null,conf:pre&&pre._conf||v.conf||null,pedido:v.pedido||'',arquivo:pre&&pre._arquivo||v.arquivo||'',fila:!id&&!!(pre&&pre._fila&&FILA)};
+  modal(`${VF.fila?barraFila():''}<h2>${id?'Editar':'Nova'} venda${VF.mod==='consignado'?' (conferência do consignado)':''}</h2>
   ${pre&&pre._aviso?`<div class="banner">${esc(pre._aviso)}</div>`:''}
   <label>Cliente *</label><select id="sCli" onchange="trocaCliente()"><option value="">Escolha...</option>${db.clientes.slice().sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b))).map(c=>`<option value="${c.id}" ${c.id===v.clienteId?'selected':''}>${esc(nomeCli(c))}</option>`).join('')}</select>
   <label>Modalidade</label>
@@ -588,7 +589,7 @@ function formVenda(id,cid,fromVisit,pre){
     ${faltaPrazo(v)>0.004?`<button class="btn sm" style="margin-top:8px" onclick="receber('${id}')">+ Registrar pagamento</button>`:''}`:''}
   ${id?MARCA_MANUAL.map(fm=>{const ls=(v.pp||[]).map((p,i)=>({p,i})).filter(x=>(x.p.forma||v.pagto)===fm);return ls.length?`<label>${fm===SEMANAL?'Parcelas semanais recebidas':'Boletos pagos'}</label><div class="chips">${ls.map(({p,i},j)=>`<button class="chip ${p.pago?'on':''}" onclick="marcarPago('${id}',${i});fechar();formVenda('${id}')">${j+1}ª ${fmtD(p.venc).slice(0,5)} ${p.pago?'✓':''}</button>`).join('')}</div>`:'';}).join(''):''}
   <div class="card" style="margin-top:14px;text-align:center;background:var(--card)"><span class="muted small">Sua comissão nesta venda</span><div id="sCom" style="font-size:24px;font-weight:700;color:var(--rose)">R$ 0,00</div><div id="sComObs" class="muted small"></div></div>
-  <div class="row"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="salvarVenda()">Salvar venda</button></div>
+  <div class="row">${VF.fila?'<button class="btn sec" onclick="voltarNotaFila()">Voltar</button>':'<button class="btn sec" onclick="fechar()">Cancelar</button>'}<button class="btn" style="flex:1" onclick="salvarVenda()">${VF.fila?(FILA.i+1<FILA.notas.length?'Salvar e ir para a próxima':'Salvar (última nota)'):'Salvar venda'}</button></div>
   ${id?`<button class="btn danger block" style="margin-top:10px" onclick="removerVenda('${id}')">Excluir venda</button>`:''}`);
   renderItens();togParc();renderPartes();
 }
@@ -678,9 +679,10 @@ function salvarVenda(){
     const itens=d.itens.map(i=>({cod:i.cod||'',n:i.n,m:i.m,q:i.q,p:i.p}));
     if(mv)Object.assign(mv,{clienteId:d.clienteId,data:d.data,itens,pedido:d.pedido});else db.consig.push({id:uid(),tipo:'conferencia',clienteId:d.clienteId,data:d.data,pedido:d.pedido,itens,vendaId:vid});}
   else if(db.consig)db.consig=db.consig.filter(m=>m.vendaId!==vid);
-  save();fechar();VF=null;
+  const daFila=VF.fila;save();fechar();VF=null;
   if(!id){const com=comissaoVenda(d);toast(!pendencias(d).length?`+ ${brl(com)} de comissão! 🎉`:`${brl(com)} de comissão a caminho 🎉`);}else toast('Venda atualizada');
   render();
+  if(daFila&&FILA)proximaFila(true);
 }
 function removerVenda(id){if(!confirm('Excluir esta venda?'))return;db.vendas=db.vendas.filter(v=>v.id!==id);db.consig=(db.consig||[]).filter(m=>m.vendaId!==id);save();fechar();render();}
 
@@ -761,33 +763,35 @@ function consigCliente(cid){
 function apagarMov(id,cid){if(!confirm('Apagar este registro do consignado?'))return;db.consig=db.consig.filter(m=>m.id!==id);save();consigCliente(cid);}
 function formRemessa(cid,pre){
   const c=cli(cid);
-  VF={modo:'remessa',cid,itens:pre?structuredClone(pre.itens):[],tab:c&&c.tipo==='c'?'c':'s',marca:'mirra',desconto:0,tipoMov:pre&&pre.tipo||'remessa',pedido:pre&&pre.pedido||''};
-  modal(`<h2>${VF.tipoMov==='ajuste'?'Lista atualizada do consignado':'Deixar produtos (consignado)'}</h2><div class="muted">${esc(nomeCli(c))}</div>
+  VF={modo:'remessa',cid,itens:pre?structuredClone(pre.itens):[],tab:c&&c.tipo==='c'?'c':'s',marca:'mirra',desconto:0,tipoMov:pre&&pre.tipo||'remessa',pedido:pre&&pre.pedido||'',fila:!!(pre&&pre._fila&&FILA)};
+  modal(`${VF.fila?barraFila():''}<h2>${VF.tipoMov==='ajuste'?'Lista atualizada do consignado':'Deixar produtos (consignado)'}</h2><div class="muted">${esc(nomeCli(c))}</div>
   ${VF.tipoMov==='ajuste'?'<div class="banner" style="margin-top:10px">Esta lista vai <b>substituir</b> o que o app tem registrado como “no salão”.</div>':''}
   <div class="grid2"><div><label>Data</label><input id="rmData" type="date" value="${pre&&pre.data||hoje()}"></div><div><label>Nº do pedido (nota)</label><input id="rmPed" value="${esc(VF.pedido)}"></div></div>
   <div class="row between" style="margin-top:14px"><h3 style="margin:0">Produtos</h3><button class="btn sm" onclick="abrirPicker()">+ Adicionar produto</button></div>
   <div id="sItens"></div><div id="boxTotal"></div>
   <div class="muted small" style="margin-top:6px">Isso não conta como venda. Vira venda só na conferência, com o que o salão vender.</div>
-  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="salvarRemessa()">Salvar</button></div>`);
+  <div class="row" style="margin-top:16px">${VF.fila?'<button class="btn sec" onclick="voltarNotaFila()">Voltar</button>':'<button class="btn sec" onclick="fechar()">Cancelar</button>'}<button class="btn" style="flex:1" onclick="salvarRemessa()">${VF.fila?'Salvar e ir para a próxima':'Salvar'}</button></div>`);
   renderItens();
 }
 function salvarRemessa(){if(!VF.itens.length){toast('Adicione os produtos');return;}
   db.consig=db.consig||[];db.consig.push({id:uid(),tipo:VF.tipoMov,clienteId:VF.cid,data:val('rmData')||hoje(),pedido:val('rmPed'),itens:VF.itens.map(i=>({cod:i.cod||'',n:i.n,m:i.m,q:i.q,p:i.p}))});
-  const cid=VF.cid;save();VF=null;toast('Consignado atualizado');consigCliente(cid);render();}
-function formConferencia(cid,vendidos){
+  const cid=VF.cid,daFila=VF.fila;save();VF=null;toast('Consignado atualizado');
+  if(daFila&&FILA){fechar();render();proximaFila(true);return;}
+  consigCliente(cid);render();}
+function formConferencia(cid,vendidos,fila){
   const sal=saldoConsig(cid).filter(i=>i.q>0),c=cli(cid);
   const itens=sal.map(i=>({cod:i.cod,n:i.n,m:i.m,p:i.p,max:i.q,q:0}));
   (vendidos||[]).forEach(v=>{const e=itens.find(x=>mesmoItem(x,v));if(e){e.q=v.q;e.p=v.p;}else itens.push({cod:v.cod,n:v.n,m:v.m,p:v.p,max:0,q:v.q});});
   itens.sort((a,b)=>(b.q>0)-(a.q>0));
-  VF={modo:'conf',cid,itens,tab:c&&c.tipo==='c'?'c':'s',marca:'mirra',desconto:0};
-  modal(`<h2>Conferência · ${esc(nomeCli(c))}</h2>
+  VF={modo:'conf',cid,itens,tab:c&&c.tipo==='c'?'c':'s',marca:'mirra',desconto:0,fila:!!(fila&&FILA)};
+  modal(`${VF.fila?barraFila():''}<h2>Conferência · ${esc(nomeCli(c))}</h2>
   <div class="muted small">Marque quantos de cada produto o salão vendeu. O resto continua no salão.</div>
   <div id="sItens"></div><div id="boxTotal"></div>
-  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="confParaVenda()">Continuar para a venda</button></div>`);
+  <div class="row" style="margin-top:16px">${VF.fila?'<button class="btn sec" onclick="voltarNotaFila()">Voltar</button>':'<button class="btn sec" onclick="fechar()">Cancelar</button>'}<button class="btn" style="flex:1" onclick="confParaVenda()">Continuar para a venda</button></div>`);
   renderItens();
 }
 function confParaVenda(){const vend=VF.itens.filter(i=>i.q>0);if(!vend.length){toast('Marque os produtos vendidos');return;}
-  const cid=VF.cid;fechar();formVenda(null,cid,false,{clienteId:cid,mod:'consignado',pagto:VF.prazo?PRAZO:'Pix',data:VF.data||hoje(),itens:vend.map(({max,...i})=>i),desconto:VF.desconto||0,pedido:VF.pedido||''});}
+  const cid=VF.cid;fechar();formVenda(null,cid,false,{clienteId:cid,mod:'consignado',pagto:VF.prazo?PRAZO:'Pix',data:VF.data||hoje(),itens:vend.map(({max,...i})=>i),desconto:VF.desconto||0,pedido:VF.pedido||'',_fila:VF.fila});}
 
 /* ---------- clientes repetidos ---------- */
 const PAL_GEN=new Set(['SALAO','SALON','STUDIO','ESTUDIO','ESPACO','BELESA','CABELEIREIRA','CABELEIREIRO','CABELEREIRA','DE','DA','DO','DAS','DOS','E','ME','MEI','LTDA','EIRELI','EPP','SA','HAIR','BEAUTI','BEAUTY','STUDIO']);
@@ -861,23 +865,73 @@ let PDFJS=null;
 async function carregarPdfjs(){if(PDFJS)return PDFJS;
   await new Promise((ok,err)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=err;document.head.appendChild(s);});
   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';return PDFJS=pdfjsLib;}
-function escolherNota(){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=()=>i.files[0]&&lerArquivoNota(i.files[0]);i.click();}
+function escolherNota(){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='application/pdf,.pdf,application/zip,.zip';i.onchange=()=>i.files.length&&lerArquivosNota([...i.files]);i.click();}
 const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'olya':'mirra';
 function acharCliente(cn){const d=(cn.doc||'').replace(/\D/g,'');
   return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&(c.codFortunato===cn.cod||(c.outrosCods||[]).includes(cn.cod)))||db.clientes.find(c=>cn.nome&&nomesDe(c).some(x=>normN(x)===normN(cn.nome)));}
 let NOTA_ATUAL=null;
-async function lerArquivoNota(f){
-  if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){toast('Por enquanto só PDF');return;}
-  toast('Lendo a nota...');
-  try{const pj=await carregarPdfjs();const n=await NOTA.lerNotaPDF(await f.arrayBuffer(),pj);
-    if(!n.itens.length){modal(`<h2>Não consegui ler esta nota</h2><div class="muted">${n.aviso||'Não encontrei produtos no PDF. Ele precisa ser o PDF gerado pelo sistema (com texto), não uma foto.'}</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
-    n.itens.forEach(i=>i.m=marcaPorCodigo(i.cod));n.arquivo=f.name;NOTA_ATUAL=n;conferirNota();}
-  catch(e){console.error(e);toast('Não consegui abrir o PDF. Verifique a internet.');}}
+// Keu (17/12): escolher vários PDFs (ou o .zip da semana) e ir confirmando uma nota atrás da outra
+async function lerArquivosNota(files){let pdfs=[];
+  for(const f of files){
+    if(/\.zip$/i.test(f.name)||/zip/i.test(f.type)){try{pdfs=pdfs.concat((await NOTA.lerZip(await f.arrayBuffer())).filter(x=>/\.pdf$/i.test(x.name)&&!/(^|\/)(__MACOSX\/|\.)/.test(x.name)));}catch(e){console.error(e);toast('Não consegui abrir o zip '+f.name);}}
+    else if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name))pdfs.push({name:f.name,buf:await f.arrayBuffer()});}
+  if(!pdfs.length){toast('Escolha os PDFs das notas (ou um .zip com eles)');return;}
+  toast(pdfs.length>1?`Lendo ${pdfs.length} notas...`:'Lendo a nota...');
+  let pj;try{pj=await carregarPdfjs();}catch(e){console.error(e);toast('Não consegui abrir o PDF. Verifique a internet.');return;}
+  const notas=[],ruins=[];
+  for(const p of pdfs){const nm=p.name.split('/').pop();
+    try{const n=await NOTA.lerNotaPDF(p.buf,pj);if(!n.itens.length){ruins.push(nm);continue;}n.itens.forEach(i=>i.m=marcaPorCodigo(i.cod));n.arquivo=nm;notas.push(n);}
+    catch(e){console.error(e);ruins.push(nm);}}
+  if(pdfs.length===1){
+    if(!notas.length){modal(`<h2>Não consegui ler esta nota</h2><div class="muted">Não encontrei produtos no PDF. Ele precisa ser o PDF gerado pelo sistema (com texto), não uma foto.</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
+    if(FILA&&FILA.i<FILA.notas.length&&!confirm('Há uma importação de várias notas parada no meio. Abrir só esta nota e descartar a importação parada?'))return;
+    FILA=null;salvarFila();NOTA_ATUAL=notas[0];conferirNota();return;}
+  // tira notas repetidas na própria seleção (mesmo pedido) e põe em ordem de data e número
+  const vistos=new Set(),lista=[];let rep=0;
+  for(const n of notas){const k=n.pedido||n.arquivo;if(vistos.has(k)){rep++;continue;}vistos.add(k);lista.push(n);}
+  lista.sort((a,b)=>(a.data||'').localeCompare(b.data||'')||String(a.pedido||'').localeCompare(String(b.pedido||''),undefined,{numeric:true}));
+  FILA_NOVA=lista;resumoFila(ruins,rep);}
+let FILA=null,FILA_NOVA=null;
+const FILA_KEY=KEY+'-fila-notas';
+function salvarFila(){try{FILA?localStorage.setItem(FILA_KEY,JSON.stringify(FILA)):localStorage.removeItem(FILA_KEY);}catch(e){}}
+try{const f=JSON.parse(localStorage.getItem(FILA_KEY)||'null');if(f&&f.notas&&f.i<f.notas.length)FILA=f;}catch(e){}
+const pedidoLancado=p=>!!p&&(db.vendas.some(v=>v.pedido===p)||(db.consig||[]).some(m=>m.pedido===p));
+function resumoFila(ruins,rep){const l=FILA_NOVA,ja=l.filter(n=>pedidoLancado(n.pedido)),tot=l.reduce((s,n)=>s+(n.apagar??n.total??0),0);
+  if(!l.length){modal(`<h2>Não consegui ler as notas</h2><div class="muted">Nenhum dos arquivos tinha produtos que eu conseguisse ler. Eles precisam ser os PDFs gerados pelo sistema (com texto), não fotos.</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
+  modal(`<h2>${l.length} notas para lançar</h2>
+  <div class="muted small" style="margin-bottom:10px">Total ${brl(tot)}. Você confere uma por uma: confirma o cliente, o tipo e a forma de pagamento e, ao salvar, já aparece a próxima.</div>
+  ${ja.length?`<div class="banner">⚠️ ${ja.length===1?'1 nota já foi lançada':ja.length+' notas já foram lançadas'} antes (${ja.map(n=>esc(n.pedido)).join(', ')}). ${ja.length===1?'Ela vai ser pulada':'Elas vão ser puladas'} para não duplicar.
+    <label class="row" style="margin-top:8px;gap:8px;font-weight:400;color:var(--tx)"><input type="checkbox" id="filaDup" style="width:auto" onchange="listaResumoFila()"> Lançar mesmo assim</label></div>`:''}
+  ${ruins.length?`<div class="banner">Não consegui ler ${ruins.length===1?'este arquivo':'estes arquivos'}: ${ruins.map(esc).join(', ')}</div>`:''}
+  ${rep?`<div class="muted small" style="margin-bottom:8px">${rep} ${rep===1?'nota repetida':'notas repetidas'} na seleção ${rep===1?'foi ignorada':'foram ignoradas'}.</div>`:''}
+  <div class="card list" id="filaLista" style="max-height:45vh;overflow:auto;background:var(--card)"></div>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="FILA_NOVA=null;fechar()">Cancelar</button><button class="btn" style="flex:1" id="filaIr" onclick="iniciarFila()">Começar</button></div>`);
+  listaResumoFila();}
+function listaResumoFila(){const dupOk=!!(document.getElementById('filaDup')||{}).checked,l=FILA_NOVA;let k=0;
+  document.getElementById('filaLista').innerHTML=l.map(n=>{const ja=pedidoLancado(n.pedido),vai=dupOk||!ja;if(vai)k++;
+    return`<div class="item" style="${vai?'':'opacity:.5'}"><div><div class="t">${vai?k+'. ':''}${esc(n.cliente.nome||'?')}</div><div class="muted small">${esc(n.pedido||'?')} · ${fmtD(n.data)}${ja?' · <span style="color:var(--warn)">já lançada</span>':''}</div></div><b class="small">${brl(n.apagar??n.total)}</b></div>`;}).join('');
+  const b=document.getElementById('filaIr');b.textContent=k?`Começar (${k} ${k===1?'nota':'notas'})`:'Nada novo para lançar';b.disabled=!k;}
+function iniciarFila(){const dupOk=!!(document.getElementById('filaDup')||{}).checked;
+  const notas=FILA_NOVA.filter(n=>dupOk||!pedidoLancado(n.pedido));FILA_NOVA=null;if(!notas.length){fechar();return;}
+  FILA={notas,i:0,ok:0,pul:0};salvarFila();abrirFila();}
+function abrirFila(){if(!FILA)return;fechar();VF=null;
+  if(FILA.i>=FILA.notas.length){const f=FILA;FILA=null;salvarFila();render();
+    modal(`<h2>Pronto! 🎉</h2><div>${f.ok===1?'1 nota lançada':f.ok+' notas lançadas'}${f.pul?`, ${f.pul===1?'1 pulada':f.pul+' puladas'}`:''}.</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
+  NOTA_ATUAL=FILA.notas[FILA.i];conferirNota();}
+function proximaFila(lancou){if(!FILA)return;FILA.i++;lancou?FILA.ok++:FILA.pul++;salvarFila();abrirFila();}
+function pularFila(){proximaFila(false);}
+function voltarNotaFila(){abrirFila();}
+function pararFila(){fechar();VF=null;render();toast('Importação parada. Continue depois em Vendas.');}
+function descartarFila(){if(!confirm('Descartar as notas que faltam lançar? As que você já salvou continuam lançadas.'))return;FILA=null;salvarFila();render();}
+function barraFila(){const f=FILA,pc=Math.round(f.i/f.notas.length*100);
+  return`<div style="margin:-4px 0 12px"><div class="row between small"><span>Nota <b>${f.i+1} de ${f.notas.length}</b>${f.ok?` · ${f.ok} lançada${f.ok>1?'s':''}`:''}${f.pul?` · ${f.pul} pulada${f.pul>1?'s':''}`:''}</span>
+    <span><a href="#" style="color:var(--rose)" onclick="pularFila();return false">Pular</a> · <a href="#" class="muted" onclick="pararFila();return false">Parar</a></span></div>
+    <div style="height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden"><div style="height:100%;width:${pc}%;background:var(--rose)"></div></div></div>`;}
 function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:sugestoesCliente(n.cliente);NT_CLI=c?c.id:null;const dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
   const nome=(n.arquivo||'').toUpperCase(),sug=/VENDID/.test(nome)?'conferencia':/CONSIG/.test(nome)?'ajuste':/A PRAZO/.test(n.pagtos.map(p=>p.forma).join())?'crediario':'direta';
   const ok=Math.abs(n.somaItens-(n.total||n.somaItens))<0.02;
-  modal(`<h2>Confira a nota</h2>
-  ${dup?`<div class="banner">⚠️ O pedido ${esc(n.pedido)} já foi lançado antes.</div>`:''}
+  modal(`${FILA?barraFila():''}<h2>Confira a nota</h2>
+  ${dup?`<div class="banner">⚠️ O pedido ${esc(n.pedido)} já foi lançado antes.${FILA?' Toque em <b>Pular</b> para não lançar de novo.':''}</div>`:''}
   ${!ok?`<div class="banner">⚠️ A soma dos itens (${brl(n.somaItens)}) não bate com o total da nota (${brl(n.total)}). Confira os produtos.</div>`:''}
   <div class="card" style="background:var(--card)">
     <div class="row between"><b>Pedido ${esc(n.pedido||'?')}</b><span class="muted">${fmtD(n.data)}</span></div>
@@ -895,7 +949,7 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:su
   </div>
   <label>O que é esta nota?</label>
   <div class="chips" id="ntTipo" style="flex-direction:column;align-items:stretch">${[['direta','Venda direta (pagou ou vai pagar)'],['crediario','Crediário (salão paga até um prazo)'],['remessa','Consignado: produtos que deixei no salão'],['ajuste','Consignado: lista atualizada do que está no salão'],['conferencia','Consignado: produtos que o salão vendeu (conferência)']].map(([k,t])=>`<button class="chip ${k===sug?'on':''}" data-k="${k}" onclick="selChip(this)" style="text-align:left">${t}</button>`).join('')}</div>
-  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarNota()">Continuar</button></div>`);}
+  <div class="row" style="margin-top:16px">${FILA?'<button class="btn sec" onclick="pularFila()">Pular</button>':'<button class="btn sec" onclick="fechar()">Cancelar</button>'}<button class="btn" style="flex:1" onclick="aplicarNota()">Continuar</button></div>`);}
 // Keu (17/12): quando o nome da nota não casa com nenhum cliente, perguntar se é cliente novo ou um da lista
 let NT_CLI=null;
 function sugestoesCliente(cn){const d=digDoc(cn.doc),tel=digDoc(cn.tel).slice(-8),A=tokensNome(cn.nome).filter(t=>t.length>=3);
@@ -923,11 +977,12 @@ function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .
   else if(n.cliente.cod&&!c.codFortunato){c.codFortunato=n.cliente.cod;save();}
   const itens=n.itens.map(i=>({pid:null,cod:i.cod,n:i.n,m:i.m,q:i.q,p:i.p}));
   fechar();
-  if(tipo==='remessa'||tipo==='ajuste'){formRemessa(c.id,{itens,tipo,data:n.data,pedido:n.pedido});return;}
-  if(tipo==='conferencia'){formConferencia(c.id,itens);VF.desconto=n.desconto||0;VF.pedido=n.pedido||'';VF.prazo=n.pagtos.some(p=>/PRAZO/.test(p.forma));VF.data=n.data;return;}
+  const fila=!!FILA;
+  if(tipo==='remessa'||tipo==='ajuste'){formRemessa(c.id,{itens,tipo,data:n.data,pedido:n.pedido,_fila:fila});return;}
+  if(tipo==='conferencia'){formConferencia(c.id,itens,fila);VF.desconto=n.desconto||0;VF.pedido=n.pedido||'';VF.prazo=n.pagtos.some(p=>/PRAZO/.test(p.forma));VF.data=n.data;return;}
   const pz=n.pagtos.some(p=>/PRAZO/.test(p.forma))||tipo==='crediario';
   const fn=n.pagtos.filter(p=>p.valor>0).map(p=>({forma:formaNota(p.forma),valor:r2(p.valor),parcelas:1,venc:''}));
-  formVenda(null,c.id,false,{partes:fn.length>1?fn:null,clienteId:c.id,mod:tipo,data:n.data||hoje(),itens,desconto:n.desconto||0,pedido:n.pedido||'',pagto:pz?PRAZO:'Pix',_arquivo:n.arquivo,
+  formVenda(null,c.id,false,{partes:fn.length>1?fn:null,clienteId:c.id,mod:tipo,data:n.data||hoje(),itens,desconto:n.desconto||0,pedido:n.pedido||'',pagto:pz?PRAZO:'Pix',_arquivo:n.arquivo,_fila:fila,
     _aviso:'Dados preenchidos a partir da nota. Confira a forma de pagamento e salve.'});}
 
 /* ---------- importar cadastro de clientes (fichas da Fortunato) ---------- */
