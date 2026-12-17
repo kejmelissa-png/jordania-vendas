@@ -14,6 +14,7 @@
 <script src="config.js"></script>
 <script src="produtos.js"></script>
 <script src="nota.js"></script>
+<script src="fichas.js"></script>
 <style>
 :root{
   --bg:#141821; --bg2:#1c2230; --card:#222a3a; --line:#2f3a50;
@@ -62,6 +63,8 @@ label{display:block;font-size:13px;color:var(--tx2);margin:10px 0 4px}
 .list .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
 .list .item:last-child{border-bottom:0}
 .item .t{font-weight:600}
+.list .item.venc{background:rgba(239,138,138,.08);border-left:3px solid var(--bad);padding-left:10px;margin:0 -4px;border-radius:6px}
+.card.alerta{margin-bottom:14px;border:1px solid rgba(239,138,138,.55);background:rgba(239,138,138,.07)}
 .pill{display:inline-block;font-size:11px;padding:3px 8px;border-radius:20px;background:var(--bg2);border:1px solid var(--line);color:var(--tx2);white-space:nowrap}
 .pill.ok{color:var(--ok);border-color:rgba(124,207,164,.4)}
 .pill.warn{color:var(--warn);border-color:rgba(240,184,107,.4)}
@@ -298,6 +301,7 @@ VIEWS.inicio=()=>{
   const visitasMes=db.visitas.filter(v=>mesDe(v.data)===mesAtual()).length;
   return `
   ${!db.config.configurado?`<div class="banner">⚠️ A ajuda de custo (${brl(db.config.ajudaCusto)}) e a comissão (${db.config.comMirra}%) são valores de exemplo. Ajuste em <a href="#" onclick="go('ajustes');return false" style="color:inherit"><b>Ajustes</b></a>.</div>`:''}
+  ${cardVencidas()}
   <div class="card hero">
     <div class="muted">Olá, ${esc(db.config.nome)}! Seu salário previsto para <b>${nomeMes(mesAtual(),1)}</b></div>
     <div class="ring">
@@ -347,6 +351,7 @@ VIEWS.clientes=()=>{
   <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
   ${avisoRepetidos()}
   <div class="card list" id="lstCli">${listaClientes(lst)}</div>
+  <button class="btn sec block noprint" style="margin-bottom:80px" onclick="escolherFichas()">📎 Importar cadastro de clientes (PDF)</button>
   <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
 };
 function listaClientes(lst){
@@ -439,17 +444,25 @@ function statusPag(v){
   const pend=pendencias(v);if(!pend.length)return'<span style="color:var(--ok)">pago</span>';
   if(v.partes&&v.partes.length)return`falta ${brl(pend.reduce((s,p)=>s+p.valor,0))}`;
   const n=v.pp.length,k=v.pp.filter(p=>recebidaEm(v,p)).length;return`${k}/${n} parcelas pagas`;}
-function contasHtml(){
+function contasPend(){
   const pend=[];
   db.vendas.forEach(v=>{
     MARCA_MANUAL.forEach(fm=>{const bol=(v.pp||[]).map((p,i)=>({p,i})).filter(x=>(x.p.forma||v.pagto)===fm),lim=addDias(hoje(),7);
       bol.forEach(({p,i},j)=>{if(!p.pago&&(fm!==SEMANAL||p.venc<=lim))pend.push({v,venc:p.venc,valor:p.valor,txt:`${fm===SEMANAL?'Semanal':'Boleto'} ${j+1}/${bol.length}`,btn:`<button class="btn sm" onclick="marcarPago('${v.id}',${i})">${fm===SEMANAL?'Recebido':'Pago'}</button>`});});});
     const r=faltaPrazo(v),px=r>0.004&&cronoPrazo(v).find(p=>p.falta>0.004);if(px)pend.push({v,venc:px.venc,valor:px.falta,txt:`Crediário${px.de>1?` ${px.n}/${px.de}`:''} · falta ${brl(r)} de ${brl(valorPrazo(v))}`,btn:`<button class="btn sm" onclick="receber('${v.id}')">Receber</button>`});
   });
-  if(!pend.length)return'';
   pend.sort((a,b)=>a.venc.localeCompare(b.venc));
-  const tot=pend.reduce((s,x)=>s+x.valor,0);
-  return`<div class="card"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2><div class="muted small" style="margin-top:-8px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,20).map(x=>{const venc=x.venc<hoje(),hj=x.venc===hoje();return`<div class="item"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div></div><div class="row"><span class="pill ${venc?'bad':hj?'warn':''}">${venc?'Venceu ':'Vence '}${fmtD(x.venc).slice(0,5)}</span>${x.btn}</div></div>`}).join('')}</div>${pend.length>20?`<div class="muted small">e mais ${pend.length-20}...</div>`:''}</div>`;
+  return pend;
+}
+const atrasoTxt=d=>{const n=diasDesde(d);return n<=1?'Vencida ontem':`Vencida há ${n} dias`;};
+function vencidas(){const h=hoje(),l=contasPend().filter(x=>x.venc<h);return{n:l.length,tot:l.reduce((s,x)=>s+x.valor,0),clis:new Set(l.map(x=>x.v.clienteId)).size};}
+function verContas(){go('vendas');setTimeout(()=>{const e=document.getElementById('contas');if(e)e.scrollIntoView({behavior:'smooth',block:'start'});},50);}
+function cardVencidas(){const x=vencidas();if(!x.n)return'';
+  return`<div class="card alerta" style="cursor:pointer" onclick="verContas()"><div class="row between"><div><h2 style="margin:0;color:var(--bad)">⚠️ ${x.n} conta${x.n>1?'s':''} vencida${x.n>1?'s':''}</h2><div class="small" style="margin-top:4px">${brl(x.tot)} para receber de ${x.clis} cliente${x.clis>1?'s':''}</div></div><button class="btn sm danger" onclick="event.stopPropagation();verContas()">Ver</button></div></div>`;}
+function contasHtml(){
+  const pend=contasPend();if(!pend.length)return'';
+  const h=hoje(),tot=pend.reduce((s,x)=>s+x.valor,0),vc=pend.filter(x=>x.venc<h),tv=vc.reduce((s,x)=>s+x.valor,0);
+  return`<div class="card" id="contas" style="scroll-margin-top:70px"><h2>Contas a receber <span class="muted small">${brl(tot)}</span></h2>${vc.length?`<div class="small" style="margin-top:-6px;margin-bottom:6px;color:var(--bad);font-weight:600">⚠️ ${vc.length} vencida${vc.length>1?'s':''} · ${brl(tv)}</div>`:''}<div class="muted small" style="margin-top:${vc.length?0:-8}px;margin-bottom:6px">A comissão entra quando você registra o pagamento</div><div class="list">${pend.slice(0,Math.max(20,vc.length)).map(x=>{const venc=x.venc<h,hj=x.venc===h;return`<div class="item${venc?' venc':''}"><div><div class="t">${esc(nomeCli(cli(x.v.clienteId)))}</div><div class="muted small">${x.txt} · comissão ${brl(x.valor*taxa(x.v))}</div>${venc?`<div class="small" style="color:var(--bad);font-weight:600;margin-top:2px">${atrasoTxt(x.venc)} (${fmtD(x.venc).slice(0,5)}) · ${brl(x.valor)}</div>`:''}</div><div class="row">${venc?'':`<span class="pill ${hj?'warn':''}">${hj?'Vence hoje':'Vence '+fmtD(x.venc).slice(0,5)}</span>`}${x.btn}</div></div>`}).join('')}</div>${pend.length>Math.max(20,vc.length)?`<div class="muted small">e mais ${pend.length-Math.max(20,vc.length)}...</div>`:''}</div>`;
 }
 function receber(vid){const v=db.vendas.find(x=>x.id===vid),px=cronoPrazo(v).find(p=>p.falta>0.004),falta=faltaPrazo(v),sug=px?px.falta:falta;
   const root=document.getElementById('pickRoot');root.innerHTML=`<div class="modal" onclick="if(event.target===this)this.remove()"><div class="sheet">
@@ -477,6 +490,7 @@ function formCliente(id){
   <label>Nome fantasia (loja, salão...)</label><input id="fFant" value="${esc(c.fantasia)}">
   <label>Tipo de cliente (define a tabela de preço)</label><select id="fTipo"><option value="s" ${c.tipo!=='c'?'selected':''}>Salão / profissional (preço salão)</option><option value="c" ${c.tipo==='c'?'selected':''}>Cliente final (preço cliente)</option></select>
   <div class="grid2"><div><label>CPF / CNPJ</label><input id="fDoc" inputmode="numeric" value="${esc(c.doc)}"></div><div><label>WhatsApp</label><input id="fTel" type="tel" placeholder="(31) 9...." value="${esc(c.tel)}"></div></div>
+  <div class="grid2"><div><label>E-mail</label><input id="fEmail" type="email" value="${esc(c.email)}"></div><div><label>Aniversário</label><input id="fNasc" type="date" value="${esc(c.nasc)}"></div></div>
   <label>Rua</label><input id="fRua" value="${esc(c.rua)}">
   <div class="grid2"><div><label>Número</label><input id="fNum" value="${esc(c.numero)}"></div><div><label>Bairro</label><input id="fBairro" value="${esc(c.bairro)}"></div></div>
   <div class="grid2"><div><label>Cidade</label><select id="fCid">${CIDADES.map(x=>`<option ${x===c.cidade?'selected':''}>${x}</option>`).join('')}${c.cidade&&!CIDADES.includes(c.cidade)?`<option selected>${esc(c.cidade)}</option>`:''}</select></div><div><label>CEP</label><input id="fCep" inputmode="numeric" value="${esc(c.cep)}"></div></div>
@@ -485,7 +499,7 @@ function formCliente(id){
   ${id?`<button class="btn danger block" style="margin-top:10px" onclick="removerCliente('${id}')">Excluir cliente</button>`:''}`);
 }
 function salvarCliente(id){
-  const d={nome:val('fNome'),fantasia:val('fFant'),tipo:val('fTipo'),doc:val('fDoc'),tel:val('fTel'),rua:val('fRua'),numero:val('fNum'),bairro:val('fBairro'),cidade:val('fCid'),cep:val('fCep'),obs:val('fObs')};
+  const d={nome:val('fNome'),fantasia:val('fFant'),tipo:val('fTipo'),doc:val('fDoc'),tel:val('fTel'),rua:val('fRua'),numero:val('fNum'),bairro:val('fBairro'),cidade:val('fCid'),cep:val('fCep'),email:val('fEmail'),nasc:val('fNasc'),obs:val('fObs')};
   if(!d.nome){alertMsg('Informe o nome do cliente.');return;}
   if(id)Object.assign(cli(id),d);else db.clientes.push({id:uid(),criado:hoje(),...d});
   save();fechar();toast('Cliente salvo');render();
@@ -502,6 +516,7 @@ function verCliente(id){
   ${c.fantasia?`<div class="muted">${esc(c.nome)}</div>`:''}
   <div class="muted small" style="margin-top:6px">${esc(enderecoTxt(c))}${c.cep?' · CEP '+esc(c.cep):''}</div>
   ${c.doc?`<div class="muted small">CPF/CNPJ: ${esc(c.doc)}</div>`:''}
+  ${c.tel||c.email||c.nasc?`<div class="muted small">${[c.tel&&'Tel. '+esc(c.tel),c.email&&esc(c.email),c.nasc&&'🎂 '+esc(c.nasc.slice(8,10)+'/'+c.nasc.slice(5,7))].filter(Boolean).join(' · ')}</div>`:''}
   ${c.obs?`<div class="small" style="margin-top:6px">📝 ${esc(c.obs)}</div>`:''}
   <div class="muted small" style="margin-top:6px">Total comprado: <b style="color:var(--tx)">${brl(tot)}</b></div>
   <div class="chips" style="margin:14px 0">
@@ -885,6 +900,62 @@ function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .
   const fn=n.pagtos.filter(p=>p.valor>0).map(p=>({forma:formaNota(p.forma),valor:r2(p.valor),parcelas:1,venc:''}));
   formVenda(null,c.id,false,{partes:fn.length>1?fn:null,clienteId:c.id,mod:tipo,data:n.data||hoje(),itens,desconto:n.desconto||0,pedido:n.pedido||'',pagto:pz?PRAZO:'Pix',_arquivo:n.arquivo,
     _aviso:'Dados preenchidos a partir da nota. Confira a forma de pagamento e salve.'});}
+
+/* ---------- importar cadastro de clientes (fichas da Fortunato) ---------- */
+function escolherFichas(){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='application/pdf,.pdf,.csv,.txt,text/plain,text/csv';i.onchange=()=>i.files.length&&lerArquivosFichas([...i.files]);i.click();}
+function cidadeFicha(s){const n=normN(s);if(n.length<3)return'';
+  const c=CIDADES.find(x=>normN(x)===n);if(c)return c;
+  if(/SANTANA/.test(n))return'Santana do Paraíso';if(/FABRIC|FRACIANO/.test(n))return'Coronel Fabriciano';if(/TIMOT/.test(n))return'Timóteo';if(/ORIENTE/.test(n))return'Belo Oriente';
+  if(n==='IPATINGA'||(n.length>=6&&n.length<=9&&[...'IPATINGA'].filter((ch,i)=>n[i]===ch).length>=5)||/^I?P?A?T?INGA$/.test(n))return'Ipatinga';
+  return String(s).toLowerCase().replace(/(^|\s)\S/g,x=>x.toUpperCase());}
+const digDoc=s=>(s||'').replace(/\D/g,'');
+let FICHAS_ATUAIS=null,DESFAZ_FICHAS=null;
+async function lerArquivosFichas(files){toast('Lendo o cadastro...');let fs=[];
+  try{for(const f of files){
+      if(/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name)){const pj=await carregarPdfjs();fs=fs.concat(await FICHAS.lerFichasPDF(await f.arrayBuffer(),pj));}
+      else{const t=await f.text();fs=fs.concat(/\.csv$/i.test(f.name)?FICHAS.parseCSV(t):FICHAS.parseFichas(t.split(/\r?\n/)));}}}
+  catch(e){console.error(e);toast('Não consegui abrir o arquivo. Verifique a internet.');return;}
+  if(!fs.length){modal(`<h2>Não achei clientes neste arquivo</h2><div class="muted">O PDF precisa ser a Ficha Cadastral gerada pelo sistema (com texto, com as linhas NOME, ENDERECO, BAIRRO...), não uma foto.</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
+  // a mesma cliente pode vir repetida no arquivo: junta pelo CPF/CNPJ ou pelo nome
+  const un=[];for(const x of fs){const d=digDoc(x.doc);const j=un.find(y=>(d&&d===digDoc(y.doc))||normN(y.nome)===normN(x.nome));
+    if(j){for(const k in x)if(x[k]&&(!j[k]||String(x[k]).length>String(j[k]).length))j[k]=x[k];}else un.push({...x});}
+  FICHAS_ATUAIS=un.map(f=>{const c=acharClienteFicha(f);return{f,c,par:c?[]:parecidosCom([f.nome,f.razao].filter(Boolean)).slice(0,3)};});
+  conferirFichas();}
+function acharClienteFicha(f){const d=digDoc(f.doc),ns=[f.nome,f.razao].filter(Boolean).map(normN);
+  return db.clientes.find(c=>d&&digDoc(c.doc)===d)||db.clientes.find(c=>nomesDe(c).some(x=>ns.includes(normN(x))));}
+function camposNovos(c,f){const n=[];if(!c.doc&&f.doc)n.push('CPF/CNPJ');if(!c.tel&&f.tel)n.push('telefone');if(!c.rua&&f.end)n.push('endereço');if(!c.bairro&&f.bairro)n.push('bairro');
+  if(!c.cep&&f.cep)n.push('CEP');if(!c.email&&f.email)n.push('e-mail');if(!c.nasc&&f.nasc)n.push('aniversário');return n;}
+function conferirFichas(){const L=FICHAS_ATUAIS,nov=L.filter(x=>!x.c&&!x.par.length),par=L.filter(x=>!x.c&&x.par.length),ach=L.filter(x=>x.c),comp=ach.filter(x=>camposNovos(x.c,x.f).length);
+  const linha=x=>`<div class="muted small">${esc([x.f.razao,x.f.end,x.f.bairro,cidadeFicha(x.f.cidade),x.f.tel].filter(Boolean).join(' · '))}</div>`;
+  modal(`<h2>Importar ${L.length} cliente${L.length>1?'s':''}</h2>
+  <div class="muted small" style="margin-bottom:10px">Nada é apagado: clientes novos são cadastrados e, nos que já existem, só preencho o que está em branco.</div>
+  <div class="card" style="background:var(--card)"><b>${nov.length}</b> novos · <b>${ach.length}</b> já cadastrados (${comp.length} ganham dados novos)${par.length?` · <b style="color:var(--warn)">${par.length}</b> parecidos para conferir`:''}</div>
+  ${L.length>8?`<div class="row" style="margin-top:12px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarFichas()">Importar</button></div>`:''}
+  ${par.length?`<h3>Confira: é a mesma cliente?</h3>${par.map((x,i)=>`<div class="card" style="background:var(--card)"><div class="t">${esc(x.f.nome)}</div>${linha(x)}
+    <div class="chips" id="fp${L.indexOf(x)}" style="flex-direction:column;align-items:stretch;margin-top:8px">${x.par.map((p,j)=>`<button class="chip ${j===0?'on':''}" data-id="${p.id}" onclick="selChip(this)" style="text-align:left">Sim, é ${esc(nomeCli(p))}<span class="muted small"> · ${esc(resumoCli(p))}</span></button>`).join('')}<button class="chip" data-id="" onclick="selChip(this)" style="text-align:left">Não, é cliente nova</button></div></div>`).join('')}`:''}
+  ${comp.length?`<h3>Vou completar</h3><div class="list">${comp.map(x=>`<div class="item"><div><div class="t">${esc(nomeCli(x.c))}</div><div class="muted small">+ ${camposNovos(x.c,x.f).join(', ')}</div></div></div>`).join('')}</div>`:''}
+  ${nov.length?`<h3>Novos</h3><div class="list">${nov.map(x=>`<div class="item"><div><div class="t">${esc(x.f.nome)}</div>${linha(x)}</div></div>`).join('')}</div>`:''}
+  <div class="row" style="margin-top:12px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarFichas()">Importar</button></div>`);}
+function completarCliente(c,f){const vazio=k=>!c[k];
+  const nN=normN(f.nome),nR=normN(f.razao);
+  if(f.razao&&!c.fantasia){if(normN(c.nome)===nN){c.fantasia=c.nome;c.nome=f.razao;}else if(normN(c.nome)===nR)c.fantasia=f.nome;}
+  const ja=new Set(nomesDe(c).map(normN));c.outrosNomes=[...(c.outrosNomes||[]),...[f.nome,f.razao].filter(n=>n&&!ja.has(normN(n)))];if(!c.outrosNomes.length)delete c.outrosNomes;
+  if(vazio('doc')&&f.doc)c.doc=f.doc;if(vazio('tel')&&f.tel)c.tel=f.tel;if(vazio('rua')&&f.end){c.rua=f.end;c.numero=c.numero||'';}
+  if(vazio('bairro')&&f.bairro)c.bairro=f.bairro;const cid=cidadeFicha(f.cidade);if(vazio('cidade')&&cid)c.cidade=cid;
+  if(vazio('cep')&&f.cep)c.cep=f.cep;if(vazio('email')&&f.email)c.email=f.email;if(vazio('nasc')&&f.nasc)c.nasc=f.nasc;
+  const extra=[f.obs,f.contato&&'Contato: '+f.contato,f.tel&&digDoc(f.tel)!==digDoc(c.tel)&&'Tel.: '+f.tel,f.tel2&&digDoc(f.tel2)!==digDoc(c.tel)&&'Tel.: '+f.tel2].filter(x=>x&&!(c.obs||'').includes(x));
+  if(extra.length)c.obs=[c.obs,...extra].filter(Boolean).join(' · ');
+  if(f.cadastro&&(!c.criado||f.cadastro<c.criado))c.criado=f.cadastro;}
+function aplicarFichas(){const L=FICHAS_ATUAIS;let n=0,a=0;DESFAZ_FICHAS=structuredClone(db.clientes);
+  L.forEach((x,i)=>{let c=x.c;
+    if(!c&&x.par.length){const o=document.querySelector(`#fp${i} .on`);c=o&&o.dataset.id?cli(o.dataset.id):null;}
+    if(c){completarCliente(c,x.f);a++;}
+    else{const f=x.f,nc={id:uid(),criado:f.cadastro||hoje(),nome:f.razao||f.nome,fantasia:f.razao?f.nome:'',tipo:'s',doc:'',tel:'',rua:'',numero:'',bairro:'',cidade:'',cep:'',obs:''};
+      completarCliente(nc,f);delete nc.outrosNomes;db.clientes.push(nc);n++;}});
+  save();
+  modal(`<h2>Pronto</h2><div class="muted">${n} cliente${n!==1?'s':''} novo${n!==1?'s':''} e ${a} atualizado${a!==1?'s':''}.</div>
+  <div class="row" style="margin-top:16px"><button class="btn sec" onclick="desfazerFichas()">Desfazer</button><button class="btn" style="flex:1" onclick="fechar();render()">Ok</button></div>`);}
+function desfazerFichas(){if(!DESFAZ_FICHAS)return;db.clientes=DESFAZ_FICHAS;DESFAZ_FICHAS=null;save();fechar();render();toast('Importação desfeita');}
 
 /* ---------- relatório ---------- */
 let RL={de:mesAtual()+'-01',ate:hoje(),m:''};
