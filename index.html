@@ -189,7 +189,15 @@ const AVISTA=['Dinheiro','Pix','Cartão de débito'];
 const AUTO=['Cartão de crédito','Link de pagamento'];
 function addMeses(ymd,n){const[y,m,d]=ymd.split('-').map(Number);const ult=new Date(y,m-1+n+1,0).getDate();const x=new Date(y,m-1+n,Math.min(d,ult));return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;}
 function migrar(){db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);(v.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';});});
-  (db.consig||[]).forEach(mv=>(mv.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';}));}
+  (db.consig||[]).forEach(mv=>(mv.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';}));
+  if(db.clientes.map(tirarPrefixoSalao).some(Boolean))save();}
+// Keu (17/12): cliente aparece pelo nome completo, não como "Salão Fulana". O apelido continua na busca (outrosNomes).
+const ehSalao=s=>/^\s*(SAL[AÃ]O|SALON)\b/i.test(String(s||'').normalize('NFC'));
+function tirarPrefixoSalao(c){let m=false;const add=n=>{if(n&&!nomesDe(c).some(x=>normN(x)===normN(n)))c.outrosNomes=[...(c.outrosNomes||[]),n];};
+  if(ehSalao(c.fantasia)&&c.nome&&!ehSalao(c.nome)){const f=c.fantasia;c.fantasia='';add(f);m=true;}
+  if(ehSalao(c.nome)&&!c.fantasia){const alt=(c.outrosNomes||[]).filter(n=>!ehSalao(n)).sort((a,b)=>b.length-a.length)[0];
+    if(alt){const f=c.nome;c.nome=alt;c.outrosNomes=c.outrosNomes.filter(n=>n!==alt);add(f);m=true;}}
+  return m;}
 /* Venda com mais de uma forma de pagamento: v.pagto='Dividido' e v.partes=[{forma,valor,parcelas,venc}].
    Cada parte segue a regra da sua forma. Venda com uma forma só continua no formato antigo (sem partes). */
 const MULTI='Dividido';
@@ -836,6 +844,7 @@ function juntarClientes(fica,sai,depois){const k=cli(fica),o=cli(sai);if(!k||!o)
   if(o.obs&&o.obs!==k.obs)k.obs=[k.obs,o.obs].filter(Boolean).join(' · ');
   k.outrosNomes=[...new Set([...(k.outrosNomes||[]),...nomesDe(o)])].filter(n=>n!==k.nome&&n!==k.fantasia);
   if(o.criado&&(!k.criado||o.criado<k.criado))k.criado=o.criado;
+  tirarPrefixoSalao(k);
   db.clientes=db.clientes.filter(c=>c.id!==sai);save();
   modal(`<h2>Pronto, juntei</h2><div class="muted">Agora é tudo <b>${esc(nomeCli(k))}</b>. ${esc(resumoCli(k))}</div>
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="desfazerJuntar()">Desfazer</button><button class="btn" style="flex:1" onclick="${depois?'verRepetidos()':"fechar();render()"}">Ok</button></div>`);}
@@ -885,7 +894,7 @@ function formaNota(s){const t=normN(s);return/PRAZO|CREDIARIO/.test(t)?PRAZO:/PI
 function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .on').dataset.k;
   const esc1=document.querySelector('#ntCli .on');
   let c=esc1?(esc1.dataset.id?cli(esc1.dataset.id):null):acharCliente(n.cliente);
-  if(c&&esc1&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;save();}
+  if(c&&esc1&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;tirarPrefixoSalao(c);save();}
   if(!c){c={id:uid(),criado:hoje(),nome:n.cliente.nome||'Cliente da nota',fantasia:'',doc:n.cliente.doc||'',tel:n.cliente.tel||'',rua:n.cliente.end||'',numero:'',bairro:n.cliente.bairro||'',
     cidade:CIDADES.find(x=>normN(x)===normN(n.cliente.cidade))||n.cliente.cidade||'',cep:'',obs:'',tipo:'s',codFortunato:n.cliente.cod||''};db.clientes.push(c);save();toast('Cliente cadastrado');}
   else if(n.cliente.cod&&!c.codFortunato){c.codFortunato=n.cliente.cod;save();}
@@ -942,7 +951,8 @@ function completarCliente(c,f){const vazio=k=>!c[k];
   if(vazio('cep')&&f.cep)c.cep=f.cep;if(vazio('email')&&f.email)c.email=f.email;if(vazio('nasc')&&f.nasc)c.nasc=f.nasc;
   const extra=[f.obs,f.contato&&'Contato: '+f.contato,f.tel&&digDoc(f.tel)!==digDoc(c.tel)&&'Tel.: '+f.tel,f.tel2&&digDoc(f.tel2)!==digDoc(c.tel)&&'Tel.: '+f.tel2].filter(x=>x&&!(c.obs||'').includes(x));
   if(extra.length)c.obs=[c.obs,...extra].filter(Boolean).join(' · ');
-  if(f.cadastro&&(!c.criado||f.cadastro<c.criado))c.criado=f.cadastro;}
+  if(f.cadastro&&(!c.criado||f.cadastro<c.criado))c.criado=f.cadastro;
+  tirarPrefixoSalao(c);}
 function aplicarFichas(){const L=FICHAS_ATUAIS;let n=0,a=0;DESFAZ_FICHAS=structuredClone(db.clientes);
   L.forEach((x,i)=>{let c=x.c;
     if(!c&&x.par.length){const o=document.querySelector(`#fp${i} .on`);c=o&&o.dataset.id?cli(o.dataset.id):null;}
