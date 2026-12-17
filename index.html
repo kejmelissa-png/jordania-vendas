@@ -341,12 +341,16 @@ VIEWS.clientes=()=>{
   const q=filtroCli.toLowerCase();
   const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
   return `
-  <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
+  ${contadorClientes()}
+  <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes();document.getElementById('cntBusca').innerHTML=contadorBusca()"></div>
   ${avisoRepetidos()}
   <div class="card list" id="lstCli">${listaClientes(lst)}</div>
   <button class="btn sec block noprint" style="margin-bottom:80px" onclick="escolherFichas()">📎 Importar cadastro de clientes (PDF)</button>
   <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
 };
+function contadorClientes(){const t=db.clientes.length,fin=db.clientes.filter(c=>c.tipo==='c').length,sal=t-fin;
+  return`<div class="card kpi" style="padding:12px 16px"><div class="row between wrap"><div><span class="muted">Clientes cadastrados</span><b>${t}</b></div><div class="muted small" style="text-align:right">${sal} ${sal===1?'salão':'salões'} / profissionais<br>${fin} ${fin===1?'cliente final':'clientes finais'}</div></div><div class="muted small" id="cntBusca">${contadorBusca()}</div></div>`;}
+function contadorBusca(){const q=filtroCli.toLowerCase();if(!q)return'';const n=db.clientes.filter(c=>[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).length;return`Busca: ${n} de ${db.clientes.length}`;}
 function listaClientes(lst){
   if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
   if(!lst.length)return`<div class="empty">Nenhum cliente ainda.<br>Toque em <b>+ Novo cliente</b> para começar.</div>`;
