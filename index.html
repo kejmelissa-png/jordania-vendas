@@ -196,7 +196,15 @@ const AVISTA=['Dinheiro','Pix','Cartão de débito'];
 const AUTO=['Cartão de crédito','Link de pagamento'];
 function addMeses(ymd,n){const[y,m,d]=ymd.split('-').map(Number);const ult=new Date(y,m-1+n+1,0).getDate();const x=new Date(y,m-1+n,Math.min(d,ult));return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;}
 function migrar(){db.vendas.forEach(v=>{if(!v.pp)v.pp=gerarParcelas(v);(v.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';});});
-  (db.consig||[]).forEach(mv=>(mv.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';}));}
+  (db.consig||[]).forEach(mv=>(mv.itens||[]).forEach(i=>{if(i.m==='outra'&&/^OLY/i.test(i.cod||''))i.m='olya';}));
+  if(db.clientes.map(tirarPrefixoSalao).some(Boolean))save();}
+// Keu (17/12): cliente aparece pelo nome completo, não como "Salão Fulana". O apelido continua na busca (outrosNomes).
+const ehSalao=s=>/^\s*(SAL[AÃ]O|SALON)\b/i.test(String(s||'').normalize('NFC'));
+function tirarPrefixoSalao(c){let m=false;const add=n=>{if(n&&!nomesDe(c).some(x=>normN(x)===normN(n)))c.outrosNomes=[...(c.outrosNomes||[]),n];};
+  if(ehSalao(c.fantasia)&&c.nome&&!ehSalao(c.nome)){const f=c.fantasia;c.fantasia='';add(f);m=true;}
+  if(ehSalao(c.nome)&&!c.fantasia){const alt=(c.outrosNomes||[]).filter(n=>!ehSalao(n)).sort((a,b)=>b.length-a.length)[0];
+    if(alt){const f=c.nome;c.nome=alt;c.outrosNomes=c.outrosNomes.filter(n=>n!==alt);add(f);m=true;}}
+  return m;}
 /* Venda com mais de uma forma de pagamento: v.pagto='Dividido' e v.partes=[{forma,valor,parcelas,venc}].
    Cada parte segue a regra da sua forma. Venda com uma forma só continua no formato antigo (sem partes). */
 const MULTI='Dividido';
@@ -348,12 +356,16 @@ VIEWS.clientes=()=>{
   const q=filtroCli.toLowerCase();
   const lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
   return `
-  <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes()"></div>
+  ${contadorClientes()}
+  <div class="row" style="margin-bottom:12px"><input id="busca" placeholder="Buscar nome, bairro, cidade..." value="${esc(filtroCli)}" oninput="filtroCli=this.value;document.getElementById('lstCli').innerHTML=listaClientes();document.getElementById('cntBusca').innerHTML=contadorBusca()"></div>
   ${avisoRepetidos()}
   <div class="card list" id="lstCli">${listaClientes(lst)}</div>
   <button class="btn sec block noprint" style="margin-bottom:80px" onclick="escolherFichas()">📎 Importar cadastro de clientes (PDF)</button>
   <button class="btn fab" onclick="formCliente()">+ Novo cliente</button>`;
 };
+function contadorClientes(){const t=db.clientes.length,fin=db.clientes.filter(c=>c.tipo==='c').length,sal=t-fin;
+  return`<div class="card kpi" style="padding:12px 16px"><div class="row between wrap"><div><span class="muted">Clientes cadastrados</span><b>${t}</b></div><div class="muted small" style="text-align:right">${sal} ${sal===1?'salão':'salões'} / profissionais<br>${fin} ${fin===1?'cliente final':'clientes finais'}</div></div><div class="muted small" id="cntBusca">${contadorBusca()}</div></div>`;}
+function contadorBusca(){const q=filtroCli.toLowerCase();if(!q)return'';const n=db.clientes.filter(c=>[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).length;return`Busca: ${n} de ${db.clientes.length}`;}
 function listaClientes(lst){
   if(!lst){const q=filtroCli.toLowerCase();lst=db.clientes.filter(c=>!q||[c.nome,c.fantasia,c.bairro,c.cidade,c.doc,...(c.outrosNomes||[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));}
   if(!lst.length)return`<div class="empty">Nenhum cliente ainda.<br>Toque em <b>+ Novo cliente</b> para começar.</div>`;
@@ -839,6 +851,7 @@ function juntarClientes(fica,sai,depois){const k=cli(fica),o=cli(sai);if(!k||!o)
   if(o.obs&&o.obs!==k.obs)k.obs=[k.obs,o.obs].filter(Boolean).join(' · ');
   k.outrosNomes=[...new Set([...(k.outrosNomes||[]),...nomesDe(o)])].filter(n=>n!==k.nome&&n!==k.fantasia);
   if(o.criado&&(!k.criado||o.criado<k.criado))k.criado=o.criado;
+  tirarPrefixoSalao(k);
   db.clientes=db.clientes.filter(c=>c.id!==sai);save();
   modal(`<h2>Pronto, juntei</h2><div class="muted">Agora é tudo <b>${esc(nomeCli(k))}</b>. ${esc(resumoCli(k))}</div>
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="desfazerJuntar()">Desfazer</button><button class="btn" style="flex:1" onclick="${depois?'verRepetidos()':"fechar();render()"}">Ok</button></div>`);}
@@ -858,7 +871,7 @@ async function carregarPdfjs(){if(PDFJS)return PDFJS;
 function escolherNota(){const i=document.createElement('input');i.type='file';i.accept='application/pdf';i.onchange=()=>i.files[0]&&lerArquivoNota(i.files[0]);i.click();}
 const marcaPorCodigo=cod=>/^M\d/i.test(cod)?'maison':/^OLY/i.test(cod)?'olya':'mirra';
 function acharCliente(cn){const d=(cn.doc||'').replace(/\D/g,'');
-  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&c.codFortunato===cn.cod)||db.clientes.find(c=>cn.nome&&nomesDe(c).some(x=>normN(x)===normN(cn.nome)));}
+  return db.clientes.find(c=>d&&(c.doc||'').replace(/\D/g,'')===d)||db.clientes.find(c=>cn.cod&&(c.codFortunato===cn.cod||(c.outrosCods||[]).includes(cn.cod)))||db.clientes.find(c=>cn.nome&&nomesDe(c).some(x=>normN(x)===normN(cn.nome)));}
 let NOTA_ATUAL=null;
 async function lerArquivoNota(f){
   if(!/pdf$/i.test(f.type)&&!/\.pdf$/i.test(f.name)){toast('Por enquanto só PDF');return;}
@@ -867,7 +880,7 @@ async function lerArquivoNota(f){
     if(!n.itens.length){modal(`<h2>Não consegui ler esta nota</h2><div class="muted">${n.aviso||'Não encontrei produtos no PDF. Ele precisa ser o PDF gerado pelo sistema (com texto), não uma foto.'}</div><button class="btn block" style="margin-top:14px" onclick="fechar()">Ok</button>`);return;}
     n.itens.forEach(i=>i.m=marcaPorCodigo(i.cod));n.arquivo=f.name;NOTA_ATUAL=n;conferirNota();}
   catch(e){console.error(e);toast('Não consegui abrir o PDF. Verifique a internet.');}}
-function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:parecidosCom([n.cliente.nome]).slice(0,4),dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
+function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:sugestoesCliente(n.cliente);NT_CLI=c?c.id:null;const dup=n.pedido&&(db.vendas.some(v=>v.pedido===n.pedido)||(db.consig||[]).some(m=>m.pedido===n.pedido));
   const nome=(n.arquivo||'').toUpperCase(),sug=/VENDID/.test(nome)?'conferencia':/CONSIG/.test(nome)?'ajuste':/A PRAZO/.test(n.pagtos.map(p=>p.forma).join())?'crediario':'direta';
   const ok=Math.abs(n.somaItens-(n.total||n.somaItens))<0.02;
   modal(`<h2>Confira a nota</h2>
@@ -876,19 +889,42 @@ function conferirNota(){const n=NOTA_ATUAL,c=acharCliente(n.cliente),par=c?[]:pa
   <div class="card" style="background:var(--card)">
     <div class="row between"><b>Pedido ${esc(n.pedido||'?')}</b><span class="muted">${fmtD(n.data)}</span></div>
     <div style="margin-top:6px">${esc(n.cliente.nome||'?')} <span class="muted small">${esc(n.cliente.doc||'')}</span></div>
-    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:par.length?'<span style="color:var(--warn)">Não achei este nome exato. É um destes clientes?</span>':'<span style="color:var(--warn)">Cliente novo: será cadastrado com os dados da nota</span>'}</div>
-    ${par.length?`<div class="chips" id="ntCli" style="flex-direction:column;align-items:stretch;margin-top:8px">${par.map((x,i)=>`<button class="chip ${i===0?'on':''}" data-id="${x.id}" onclick="selChip(this)" style="text-align:left">${esc(nomeCli(x))}<span class="muted small"> · ${esc(resumoCli(x))}</span></button>`).join('')}<button class="chip" data-id="" onclick="selChip(this)" style="text-align:left">Não, é um cliente novo</button></div>`:''}
+    <div class="small" style="margin-top:4px">${c?`<span style="color:var(--ok)">✓ Cliente encontrado: ${esc(nomeCli(c))}</span>`:'<span style="color:var(--warn)"><b>Não achei este nome na sua lista.</b> É cliente novo ou é algum cliente que você já tem?</span>'}</div>
+    ${c?'':`<div id="ntCliBox" style="margin-top:8px">
+      ${par.length?'<div class="muted small">Parecidos:</div>':''}
+      <div class="chips" id="ntCli" style="flex-direction:column;align-items:stretch;margin-top:4px">${par.map(x=>chipCliNota(x)).join('')}</div>
+      <input id="ntBusca" placeholder="🔎 Procurar na lista de clientes (nome, bairro, CPF...)" oninput="buscarCliNota(this.value)" style="margin-top:8px">
+      <div class="chips" id="ntCliBusca" style="flex-direction:column;align-items:stretch;margin-top:6px;max-height:220px;overflow:auto"></div>
+      <div class="chips" style="flex-direction:column;align-items:stretch;margin-top:8px"><button class="chip" id="ntNovo" onclick="escolherCliNota('novo')" style="text-align:left">➕ É cliente novo: cadastrar com os dados da nota</button></div>
+    </div>`}
     <div class="muted small" style="margin-top:8px">${n.itens.length} produtos (${n.qtdItens} unidades) · Total ${brl(n.total)}${n.desconto?` · Desconto ${brl(n.desconto)}`:''} · <b>A pagar ${brl(n.apagar??n.total)}</b></div>
     ${n.pagtos.length?`<div class="muted small">Na nota: ${n.pagtos.map(p=>esc(p.forma)+' '+brl(p.valor)).join(', ')}</div>`:''}
   </div>
   <label>O que é esta nota?</label>
   <div class="chips" id="ntTipo" style="flex-direction:column;align-items:stretch">${[['direta','Venda direta (pagou ou vai pagar)'],['crediario','Crediário (salão paga até um prazo)'],['remessa','Consignado: produtos que deixei no salão'],['ajuste','Consignado: lista atualizada do que está no salão'],['conferencia','Consignado: produtos que o salão vendeu (conferência)']].map(([k,t])=>`<button class="chip ${k===sug?'on':''}" data-k="${k}" onclick="selChip(this)" style="text-align:left">${t}</button>`).join('')}</div>
   <div class="row" style="margin-top:16px"><button class="btn sec" onclick="fechar()">Cancelar</button><button class="btn" style="flex:1" onclick="aplicarNota()">Continuar</button></div>`);}
+// Keu (17/12): quando o nome da nota não casa com nenhum cliente, perguntar se é cliente novo ou um da lista
+let NT_CLI=null;
+function sugestoesCliente(cn){const d=digDoc(cn.doc),tel=digDoc(cn.tel).slice(-8),A=tokensNome(cn.nome).filter(t=>t.length>=3);
+  return db.clientes.map(c=>{let sc=parecencaCli(c,cn.nome||'');
+    if(sc<1&&A.length){const B=nomesDe(c).flatMap(tokensNome);const com=A.filter(t=>B.some(u=>quaseIgual(t,u))).length;if(com)sc=Math.max(sc,com/A.length*0.9);}
+    if(d&&digDoc(c.doc)===d)sc+=3;if(tel.length===8&&[c.tel,c.tel2].some(x=>digDoc(x).slice(-8)===tel))sc+=2;
+    return{c,sc};}).filter(x=>x.sc>0).sort((a,b)=>b.sc-a.sc).slice(0,5).map(x=>x.c);}
+function chipCliNota(x){return`<button class="chip" data-id="${x.id}" onclick="escolherCliNota('${x.id}')" style="text-align:left">${esc(nomeCli(x))}<span class="muted small"> · ${esc(resumoCli(x))}</span></button>`;}
+function buscarCliNota(q){const b=document.getElementById('ntCliBusca'),t=normN(q).trim();
+  if(!t){b.innerHTML='';return;}
+  const l=db.clientes.filter(c=>normN([...nomesDe(c),c.bairro,c.cidade,c.doc,c.tel].join(' ')).includes(t)).sort((a,b)=>nomeCli(a).localeCompare(nomeCli(b)));
+  b.innerHTML=l.length?l.slice(0,40).map(chipCliNota).join('')+(l.length>40?`<div class="muted small">e mais ${l.length-40}... digite mais letras</div>`:''):'<div class="muted small">Nenhum cliente com esse nome.</div>';
+  marcarCliNota();}
+function escolherCliNota(id){NT_CLI=id;marcarCliNota();}
+function marcarCliNota(){document.querySelectorAll('#ntCliBox .chip').forEach(b=>b.classList.toggle('on',NT_CLI==='novo'?b.id==='ntNovo':!!b.dataset.id&&b.dataset.id===NT_CLI));}
 function formaNota(s){const t=normN(s);return/PRAZO|CREDIARIO/.test(t)?PRAZO:/PIX/.test(t)?'Pix':/DEB/.test(t)?'Cartão de débito':/CRED|CARTAO/.test(t)?'Cartão de crédito':/BOLETO/.test(t)?'Boleto':/LINK/.test(t)?'Link de pagamento':/DINHEIRO|ESPECIE/.test(t)?'Dinheiro':PRAZO;}
 function aplicarNota(){const n=NOTA_ATUAL,tipo=document.querySelector('#ntTipo .on').dataset.k;
-  const esc1=document.querySelector('#ntCli .on');
-  let c=esc1?(esc1.dataset.id?cli(esc1.dataset.id):null):acharCliente(n.cliente);
-  if(c&&esc1&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;save();}
+  if(!NT_CLI){toast('Diga se é cliente novo ou escolha um cliente da lista');document.getElementById('ntCliBox')?.scrollIntoView({block:'center'});return;}
+  let c=NT_CLI==='novo'?null:cli(NT_CLI);
+  // escolheu um cliente da lista com outro nome: guarda o nome (e o código) da nota para reconhecer sozinho da próxima vez
+  if(c&&n.cliente.nome&&!nomesDe(c).some(x=>normN(x)===normN(n.cliente.nome))){c.outrosNomes=[...(c.outrosNomes||[]),n.cliente.nome];if(!c.doc&&n.cliente.doc)c.doc=n.cliente.doc;tirarPrefixoSalao(c);save();}
+  if(c&&n.cliente.cod&&c.codFortunato&&c.codFortunato!==n.cliente.cod&&!(c.outrosCods||[]).includes(n.cliente.cod)){c.outrosCods=[...(c.outrosCods||[]),n.cliente.cod];save();}
   if(!c){c={id:uid(),criado:hoje(),nome:n.cliente.nome||'Cliente da nota',fantasia:'',doc:n.cliente.doc||'',tel:n.cliente.tel||'',rua:n.cliente.end||'',numero:'',bairro:n.cliente.bairro||'',
     cidade:CIDADES.find(x=>normN(x)===normN(n.cliente.cidade))||n.cliente.cidade||'',cep:'',obs:'',tipo:'s',codFortunato:n.cliente.cod||''};db.clientes.push(c);save();toast('Cliente cadastrado');}
   else if(n.cliente.cod&&!c.codFortunato){c.codFortunato=n.cliente.cod;save();}
@@ -945,7 +981,8 @@ function completarCliente(c,f){const vazio=k=>!c[k];
   if(vazio('cep')&&f.cep)c.cep=f.cep;if(vazio('email')&&f.email)c.email=f.email;if(vazio('nasc')&&f.nasc)c.nasc=f.nasc;
   const extra=[f.obs,f.contato&&'Contato: '+f.contato,f.tel&&digDoc(f.tel)!==digDoc(c.tel)&&'Tel.: '+f.tel,f.tel2&&digDoc(f.tel2)!==digDoc(c.tel)&&'Tel.: '+f.tel2].filter(x=>x&&!(c.obs||'').includes(x));
   if(extra.length)c.obs=[c.obs,...extra].filter(Boolean).join(' · ');
-  if(f.cadastro&&(!c.criado||f.cadastro<c.criado))c.criado=f.cadastro;}
+  if(f.cadastro&&(!c.criado||f.cadastro<c.criado))c.criado=f.cadastro;
+  tirarPrefixoSalao(c);}
 function aplicarFichas(){const L=FICHAS_ATUAIS;let n=0,a=0;DESFAZ_FICHAS=structuredClone(db.clientes);
   L.forEach((x,i)=>{let c=x.c;
     if(!c&&x.par.length){const o=document.querySelector(`#fp${i} .on`);c=o&&o.dataset.id?cli(o.dataset.id):null;}
